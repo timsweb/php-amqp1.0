@@ -4,10 +4,6 @@ declare(strict_types=1);
 
 namespace AMQP10\Tests\Integration;
 
-use AMQP10\Client\Client;
-use Closure;
-use PHPUnit\Framework\TestCase;
-use Revolt\EventLoop;
 use Testcontainers\Container\Container;
 use Testcontainers\Wait\WaitForLog;
 use Throwable;
@@ -44,7 +40,7 @@ use RuntimeException;
  * IBM MQ uses bare queue names as addresses (e.g. "DEV.QUEUE.1").
  * Do NOT use AddressHelper — it generates RabbitMQ-specific /queues/{name} paths.
  */
-abstract class IbmMqTestCase extends TestCase
+abstract class IbmMqTestCase extends BrokerTestCase
 {
     private const LOCAL_IMAGE = 'ibm-mqadvanced-server-dev:9.4.2.1-amd64';
 
@@ -157,7 +153,7 @@ abstract class IbmMqTestCase extends TestCase
         if (self::$container !== null) {
             self::$container->execute([
                 'bash', '-c',
-                "echo 'PURGE QLOCAL(" . $queueName . ")' | runmqsc QM1",
+                'echo ' . escapeshellarg("PURGE QLOCAL({$queueName})") . ' | runmqsc QM1',
             ]);
         }
     }
@@ -165,30 +161,6 @@ abstract class IbmMqTestCase extends TestCase
     protected function amqpUri(): string
     {
         return self::$amqpUri;
-    }
-
-    protected function newClient(): Client
-    {
-        return new Client($this->amqpUri());
-    }
-
-    /**
-     * Run a test body inside the Revolt event loop.
-     */
-    protected function runInEventLoop(Closure $fn): void
-    {
-        $exception = null;
-        EventLoop::queue(function () use ($fn, &$exception): void {
-            try {
-                $fn();
-            } catch (Throwable $e) {
-                $exception = $e;
-            }
-        });
-        EventLoop::run();
-        if ($exception !== null) {
-            throw $exception;
-        }
     }
 
     private static function localImageExists(): bool
@@ -232,18 +204,5 @@ abstract class IbmMqTestCase extends TestCase
             usleep(500_000);
         }
         throw new RuntimeException("IBM MQ AMQP port $host:$port did not open within {$maxWaitSeconds}s");
-    }
-
-    private static function findFreePort(): int
-    {
-        $socket = socket_create(AF_INET, SOCK_STREAM, SOL_TCP);
-        if ($socket === false) {
-            return 15673;
-        }
-        socket_bind($socket, '127.0.0.1', 0);
-        socket_getsockname($socket, $addr, $port);
-        socket_close($socket);
-
-        return (int) $port;
     }
 }
