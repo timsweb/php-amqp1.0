@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- PHP 8.6 support: CI now tests PHP 8.2–8.6, plus a lowest-dependency job on 8.6.
+- `revolt/event-loop` minimum raised to `^1.0.8`; v1.0.0–1.0.7 emit "Increment on non-numeric string"
+  deprecations on PHP 8.3+.
+- PHPUnit now fails on any deprecation, notice or warning.
+- Dev: `laravel/pint` raised to `^1.31` (earlier versions emit `spl_object_hash()` deprecations on PHP 8.6);
+  Pint itself now requires PHP 8.3+.
+
 ## [0.1.0] - 2026-03-15
 
 Initial release.

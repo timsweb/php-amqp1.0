@@ -10,8 +10,15 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        php-version: ['8.2', '8.3', '8.4', '8.5']
+        php-version: ['8.2', '8.3', '8.4', '8.5', '8.6']
+        dependencies: ['locked']
+        include:
+          # Install the lowest runtime dependency versions the composer.json constraints allow,
+          # so a too-loose lower bound that emits deprecations on new PHP versions is caught.
+          - php-version: '8.6'
+            dependencies: 'lowest'
 
     steps:
       - uses: actions/checkout@v4
@@ -25,11 +32,18 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist
 
+      - name: Downgrade runtime dependencies to lowest allowed versions
+        if: matrix.dependencies == 'lowest'
+        run: composer update revolt/event-loop --prefer-lowest --prefer-stable --no-interaction --prefer-dist
+
       - name: Run PHPUnit
         run: vendor/bin/phpunit --testsuite Unit,Integration
 
       - name: Run PHPStan
         run: vendor/bin/phpstan analyse
 
+      # Code style is PHP-version independent, so check it once. Pint >= 1.31 (needed for a
+      # deprecation-free run on PHP 8.6) itself requires PHP >= 8.3.
       - name: Run Laravel Pint
+        if: matrix.php-version == '8.6' && matrix.dependencies == 'locked'
         run: ./vendor/bin/pint --test

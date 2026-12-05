@@ -74,7 +74,7 @@ This project uses **Laravel Pint** with the **PER 3.0** preset for automated sty
 
 ```bash
 # Check code style
-./vendor/bin/pint --test
+./vendor/bin/pint --test   # Pint requires PHP 8.3+
 
 # Auto-fix style issues
 ./vendor/bin/pint
