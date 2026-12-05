@@ -139,4 +139,42 @@ class TypeDecoderTest extends TestCase
         $this->expectExceptionMessage('even');
         $decoder->decode();
     }
+
+    public static function truncatedFixedWidthValues(): array
+    {
+        return [
+            'ushort' => ["\x60\x01"],
+            'uint' => ["\x70\x00\x01"],
+            'int' => ["\x71\x00"],
+            'ulong' => ["\x80\x00\x00\x00\x00\x01"],
+            'long' => ["\x81\x00"],
+            'float' => ["\x72\x00"],
+            'double' => ["\x82\x00\x00"],
+            'timestamp' => ["\x83\x00"],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('truncatedFixedWidthValues')]
+    public function test_truncated_fixed_width_value_throws_frame_exception(string $bytes): void
+    {
+        $this->expectException(\AMQP10\Exception\FrameException::class);
+        (new TypeDecoder($bytes))->decode();
+    }
+
+    public function test_map_with_non_scalar_key_throws_frame_exception(): void
+    {
+        // map8 with one pair whose key is a list (legal AMQP, not representable as a PHP array key)
+        $key = TypeEncoder::encodeList([TypeEncoder::encodeUint(1)]);
+        $map = TypeEncoder::encodeMap([$key => TypeEncoder::encodeString('v')]);
+
+        $this->expectException(\AMQP10\Exception\FrameException::class);
+        (new TypeDecoder($map))->decode();
+    }
+
+    public function test_map_with_null_key_decodes_to_empty_string_key_without_deprecation(): void
+    {
+        $map = TypeEncoder::encodeMap([TypeEncoder::encodeNull() => TypeEncoder::encodeString('v')]);
+
+        $this->assertSame(['' => 'v'], (new TypeDecoder($map))->decode());
+    }
 }

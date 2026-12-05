@@ -52,6 +52,9 @@ final class Descriptor
 
     public const MODIFIED = 0x27;
 
+    // Error type carried by CLOSE, END and DETACH (Transport §2.8.14)
+    public const ERROR = 0x1D;
+
     // Link terminus descriptors
     public const SOURCE = 0x28;
 

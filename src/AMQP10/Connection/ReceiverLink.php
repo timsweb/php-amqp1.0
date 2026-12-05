@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace AMQP10\Connection;
 
-use AMQP10\Protocol\Descriptor;
 use AMQP10\Protocol\PerformativeEncoder;
 use AMQP10\Protocol\TypeEncoder;
 use AMQP10\Terminus\ExpiryPolicy;
@@ -19,6 +18,8 @@ class ReceiverLink
     private bool $attached = false;
 
     private int $handle;
+
+    private int $deliveryCount = 0;
 
     /**
      * @param  array<string>  $sourceCapabilities
@@ -58,9 +59,11 @@ class ReceiverLink
             expiryPolicy: $this->expiryPolicy,
             sourceCapabilities: $this->sourceCapabilities !== [] ? $this->sourceCapabilities : null,
         ));
-        $this->session->readFrameOfType(Descriptor::ATTACH, $this->handle);
+        $fields = $this->session->awaitAttach($this->handle, terminusField: 5);
+        // The sender's initial delivery-count is the base for this link's credit arithmetic (spec §2.6.7).
+        $this->deliveryCount = is_int($fields[9] ?? null) ? $fields[9] : 0;
         $this->attached = true;
-        $this->grantCredit($this->initialCredit);
+        $this->grantCredit($this->initialCredit, $this->deliveryCount);
     }
 
     public function grantCredit(int $credit, int $deliveryCount = 0): void
@@ -97,6 +100,12 @@ class ReceiverLink
             ));
             $this->attached = false;
         }
+    }
+
+    /** The sender's delivery-count as of attach (initial-delivery-count from the broker's ATTACH). */
+    public function initialDeliveryCount(): int
+    {
+        return $this->deliveryCount;
     }
 
     public function handle(): int

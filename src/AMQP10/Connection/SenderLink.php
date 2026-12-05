@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace AMQP10\Connection;
 
-use AMQP10\Protocol\Descriptor;
 use AMQP10\Protocol\PerformativeEncoder;
 use AMQP10\Protocol\TypeEncoder;
 
@@ -55,7 +54,7 @@ class SenderLink
             initialDeliveryCount: $initialDeliveryCount,
             targetCapabilities: $this->targetCapabilities !== [] ? $this->targetCapabilities : null,
         ));
-        $this->session->readFrameOfType(Descriptor::ATTACH, $this->handle);
+        $this->session->awaitAttach($this->handle, terminusField: 6);
         $this->attached = true;
     }
 

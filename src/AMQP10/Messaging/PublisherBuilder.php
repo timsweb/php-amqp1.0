@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace AMQP10\Messaging;
 
 use AMQP10\Client\Client;
+use AMQP10\Exception\ConnectionClosedException;
 use AMQP10\Exception\ConnectionFailedException;
 use Revolt\EventLoop;
 use Fiber;
 use RuntimeException;
+use Throwable;
 
 class PublisherBuilder
 {
@@ -78,7 +80,7 @@ class PublisherBuilder
         while (true) {
             try {
                 return $this->publisher()->send($message);
-            } catch (ConnectionFailedException|RuntimeException $e) {
+            } catch (ConnectionFailedException|ConnectionClosedException|RuntimeException $e) {
                 if ($this->reconnectRetries === 0 || $attempts >= $this->reconnectRetries) {
                     throw $e;
                 }
@@ -91,7 +93,10 @@ class PublisherBuilder
                 } else {
                     usleep($backoffUs);
                 }
-                $this->cachedPublisher?->close();
+                try {
+                    $this->cachedPublisher?->close(); // best-effort: the link is likely already gone
+                } catch (Throwable) {
+                }
                 $this->cachedPublisher = null;
                 $this->client->reconnect();
             }

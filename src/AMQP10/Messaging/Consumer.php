@@ -7,6 +7,7 @@ namespace AMQP10\Messaging;
 use AMQP10\Client\Client;
 use AMQP10\Connection\ReceiverLink;
 use AMQP10\Connection\Session;
+use AMQP10\Exception\ConnectionClosedException;
 use AMQP10\Exception\ConnectionFailedException;
 use AMQP10\Exception\FrameException;
 use AMQP10\Protocol\Descriptor;
@@ -29,6 +30,12 @@ class Consumer
     private bool $stopRequested = false;
 
     private int $received = 0;
+
+    /** The link's delivery-count (spec §2.6.7), mirrored from the broker: base for link-credit. */
+    private int $deliveryCount = 0;
+
+    /** Delivery id of the multi-frame delivery in progress; continuation frames may omit it. */
+    private ?int $partialDeliveryId = null;
 
     /** @var array<int, string> */
     private array $partialDeliveries = [];
@@ -77,6 +84,7 @@ class Consumer
             $this->link = $this->buildLink($this->client->session());
             $this->link->attach();
             $this->attached = true;
+            $this->deliveryCount = $this->link->initialDeliveryCount();
         }
     }
 
@@ -90,6 +98,9 @@ class Consumer
         $this->link = $this->buildLink($session);
         $this->link->attach();
         $this->attached = true;
+        $this->deliveryCount = $this->link->initialDeliveryCount();
+        $this->partialDeliveries = [];
+        $this->partialDeliveryId = null;
         $this->received = 0;
         $this->stopRequested = false;
     }
@@ -99,13 +110,15 @@ class Consumer
         $this->ensureAttached();
 
         $deadline = microtime(true) + $this->idleTimeout;
-        $replenish = (int) floor($this->credit / 2);
+        // Top up once half the window is used (at least every message, so credit(1) keeps flowing).
+        $replenish = max(1, intdiv($this->credit, 2));
 
         while (true) {
             if ($this->stopRequested) {
                 return null;
             }
-            $frame = $this->client->session()->nextFrame();
+            $remaining = $deadline - microtime(true);
+            $frame = $remaining > 0 ? $this->client->session()->nextFrame($remaining) : null;
             if ($frame === null) {
                 if (! $this->client->session()->transport()->isConnected()) {
                     return null;
@@ -128,9 +141,11 @@ class Consumer
             }
 
             $this->received++;
+            $this->deliveryCount = ($this->deliveryCount + 1) & 0xFFFFFFFF; // serial number arithmetic
             assert($this->link !== null);
-            if ($replenish > 0 && $this->received % $replenish === 0) {
-                $this->link->grantCredit((int) ceil($this->credit / 2), $this->received);
+            if ($this->received % $replenish === 0) {
+                // link-credit counts from delivery-count, so this restores the full window.
+                $this->link->grantCredit($this->credit, $this->deliveryCount);
             }
 
             return $delivery;
@@ -143,8 +158,9 @@ class Consumer
         $decoder = new TypeDecoder($body);
         $performative = $decoder->decode();
 
-        $deliveryId = $performative['value'][1] ?? 0;
+        $deliveryId = $performative['value'][1] ?? $this->partialDeliveryId ?? 0;
         $more = $performative['value'][5] ?? false;
+        $this->partialDeliveryId = $more ? $deliveryId : null;
         $msgPayload = substr($body, $decoder->offset());
 
         if ($more) {
@@ -171,6 +187,7 @@ class Consumer
         while (true) {
             try {
                 while ($delivery = $this->receive()) {
+                    $attempts = 0; // healthy again: give the next outage the full retry budget
                     if ($handler !== null) {
                         try {
                             $handler($delivery);
@@ -181,8 +198,11 @@ class Consumer
                         }
                     }
                 }
+                if ($this->lostConnectionWithReconnectEnabled()) {
+                    throw new ConnectionFailedException('Connection lost while consuming');
+                }
                 break;
-            } catch (ConnectionFailedException|RuntimeException $e) {
+            } catch (ConnectionFailedException|ConnectionClosedException|RuntimeException $e) {
                 if ($this->reconnectRetries === 0 || $attempts >= $this->reconnectRetries) {
                     throw $e;
                 }
@@ -199,6 +219,14 @@ class Consumer
             }
         }
         $this->close();
+    }
+
+    /** receive() returns null on connection loss; with reconnect enabled that is a failure, not the end. */
+    private function lostConnectionWithReconnectEnabled(): bool
+    {
+        return ! $this->stopRequested
+            && $this->reconnectRetries > 0
+            && ! $this->client->session()->transport()->isConnected();
     }
 
     public function close(): void

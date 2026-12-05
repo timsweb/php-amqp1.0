@@ -27,13 +27,20 @@ class VirtualHostTest extends TestCase
         $this->assertSame('broker.internal', $this->extractVhost('amqp://user:pass@broker.internal/'));
     }
 
-    public function test_explicit_vhost_returned(): void
+    // RabbitMQ only selects a vhost from the OPEN hostname when it is prefixed with "vhost:";
+    // a bare name silently falls back to the default vhost "/".
+    public function test_explicit_vhost_is_sent_with_rabbitmq_vhost_prefix(): void
     {
-        $this->assertSame('production', $this->extractVhost('amqp://user:pass@broker.internal/production'));
+        $this->assertSame('vhost:production', $this->extractVhost('amqp://user:pass@broker.internal/production'));
     }
 
     public function test_url_encoded_default_vhost(): void
     {
-        $this->assertSame('/', $this->extractVhost('amqp://user:pass@broker.internal/%2F'));
+        $this->assertSame('vhost:/', $this->extractVhost('amqp://user:pass@broker.internal/%2F'));
+    }
+
+    public function test_url_encoded_vhost_name_is_decoded(): void
+    {
+        $this->assertSame('vhost:my vhost', $this->extractVhost('amqp://u:p@broker.internal/my%20vhost'));
     }
 }

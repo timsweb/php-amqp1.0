@@ -185,12 +185,13 @@ class Management
     {
         $deadline = microtime(true) + $this->timeout;
         while (true) {
-            if (microtime(true) >= $deadline) {
+            $remaining = $deadline - microtime(true);
+            if ($remaining <= 0) {
                 throw new ManagementException(
                     "Timeout after {$this->timeout}s awaiting management response"
                 );
             }
-            $frame = $this->session->nextFrame();
+            $frame = $this->session->nextFrame($remaining);
             if ($frame === null) {
                 if (! $this->session->transport()->isConnected()) {
                     throw new ManagementException('Connection closed awaiting management response');

@@ -12,7 +12,7 @@ use AMQP10\Protocol\PerformativeEncoder;
 use AMQP10\Protocol\TypeDecoder;
 use AMQP10\Tests\Mocks\TransportMock;
 use PHPUnit\Framework\TestCase;
-use RuntimeException;
+use AMQP10\Exception\ConnectionFailedException;
 
 class SenderLinkTest extends TestCase
 {
@@ -79,7 +79,7 @@ class SenderLinkTest extends TestCase
         $session = new Session($mock, channel: 0);
         $link = new SenderLink($session, name: 'l', target: '/queues/test');
 
-        $this->expectException(RuntimeException::class);
+        $this->expectException(ConnectionFailedException::class);
         $link->attach();
     }
 }

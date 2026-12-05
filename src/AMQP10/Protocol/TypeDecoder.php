@@ -133,7 +133,7 @@ class TypeDecoder
         }
         $map = [];
         for ($i = 0; $i < $count; $i += 2) {
-            $key = $this->decode();
+            $key = self::mapKey($this->decode());
             $value = $this->decode();
             $map[$key] = $value;
         }
@@ -184,6 +184,42 @@ class TypeDecoder
         return ['descriptor' => $descriptor, 'value' => $value];
     }
 
+    /**
+     * Normalise a decoded AMQP map key into something PHP accepts as an array key.
+     * Real-world keys are symbols/strings/integers; null maps to '' (PHP 8.5+ deprecates null offsets).
+     */
+    private static function mapKey(mixed $key): int|string
+    {
+        return match (true) {
+            is_int($key), is_string($key) => $key,
+            $key === null => '',
+            is_bool($key) => (int) $key,
+            is_float($key) => (string) $key,
+            default => throw new FrameException('Unsupported AMQP map key type: ' . get_debug_type($key)),
+        };
+    }
+
+    /** Read exactly $length bytes, or throw if the buffer is too short. */
+    private function readBytes(int $length): string
+    {
+        if ($length > $this->remaining()) {
+            throw new FrameException("Buffer too short: need {$length} bytes, have {$this->remaining()}");
+        }
+        $bytes = substr($this->buffer, $this->offset, $length);
+        $this->offset += $length;
+
+        return $bytes;
+    }
+
+    /** @return array<int|string, mixed> */
+    private function unpackBytes(string $format, int $length): array
+    {
+        $unpacked = unpack($format, $this->readBytes($length));
+        assert(is_array($unpacked));
+
+        return $unpacked;
+    }
+
     private function readByte(): int
     {
         if ($this->offset >= strlen($this->buffer)) {
@@ -202,12 +238,7 @@ class TypeDecoder
 
     private function readUint16(): int
     {
-        $unpacked = unpack('n', substr($this->buffer, $this->offset, 2));
-        assert(is_array($unpacked));
-        $v = $unpacked[1];
-        $this->offset += 2;
-
-        return $v;
+        return $this->unpackBytes('n', 2)[1];
     }
 
     private function readInt16(): int
@@ -219,26 +250,21 @@ class TypeDecoder
 
     private function readUint32(): int
     {
-        $unpacked = unpack('N', substr($this->buffer, $this->offset, 4));
-        assert(is_array($unpacked));
-        $v = $unpacked[1];
-        $this->offset += 4;
-
-        return $v;
+        return $this->unpackBytes('N', 4)[1];
     }
 
     private function readInt32(): int
     {
-        $unpacked = unpack('N', substr($this->buffer, $this->offset, 4));
-        assert(is_array($unpacked));
-        $v = $unpacked[1];
-        $this->offset += 4;
+        $v = $this->readUint32();
 
         return $v >= 0x80000000 ? $v - 0x100000000 : $v;
     }
 
     private function readUint64(): int
     {
+        if ($this->remaining() < 8) {
+            throw new FrameException("Buffer too short: need 8 bytes, have {$this->remaining()}");
+        }
         $high = $this->readUint32();
         $low = $this->readUint32();
 
@@ -252,22 +278,12 @@ class TypeDecoder
 
     private function readFloat(): float
     {
-        $unpacked = unpack('G', substr($this->buffer, $this->offset, 4));
-        assert(is_array($unpacked));
-        $v = $unpacked[1];
-        $this->offset += 4;
-
-        return $v;
+        return $this->unpackBytes('G', 4)[1];
     }
 
     private function readDouble(): float
     {
-        $unpacked = unpack('E', substr($this->buffer, $this->offset, 8));
-        assert(is_array($unpacked));
-        $v = $unpacked[1];
-        $this->offset += 8;
-
-        return $v;
+        return $this->unpackBytes('E', 8)[1];
     }
 
     private function readVar8(): string

@@ -7,6 +7,7 @@ namespace AMQP10\Tests\Connection;
 use AMQP10\Connection\Connection;
 use AMQP10\Connection\Sasl;
 use AMQP10\Exception\AuthenticationException;
+use AMQP10\Exception\ConnectionClosedException;
 use AMQP10\Protocol\FrameBuilder;
 use AMQP10\Protocol\PerformativeEncoder;
 use AMQP10\Tests\Mocks\TransportMock;
@@ -70,6 +71,30 @@ class ConnectionTest extends TestCase
         $sasl = Sasl::plain('wrong', 'creds');
         $connection = new Connection($mock, 'amqp://wrong:creds@localhost:5672/', $sasl);
         $this->expectException(AuthenticationException::class);
+        $connection->open();
+    }
+
+    public function test_percent_encoded_uri_credentials_are_decoded_for_sasl_plain(): void
+    {
+        $mock = $this->makeMockWithSaslHandshake(Sasl::plain('x', 'x'));
+        $connection = new Connection($mock, 'amqp://us%40er:p%40ss%3Aw%2Frd@localhost:5672/');
+        $connection->open();
+
+        $this->assertStringContainsString("\x00us@er\x00p@ss:w/rd", $mock->sent());
+    }
+
+    public function test_close_instead_of_open_throws_connection_closed(): void
+    {
+        $mock = new TransportMock();
+        $mock->queueIncoming(FrameBuilder::saslProtocolHeader());
+        $mock->queueIncoming(PerformativeEncoder::saslMechanisms(['PLAIN']));
+        $mock->queueIncoming(PerformativeEncoder::saslOutcome(0));
+        $mock->queueIncoming(FrameBuilder::amqpProtocolHeader());
+        $mock->queueIncoming(PerformativeEncoder::close(0, 'amqp:unauthorized-access', 'vhost does not exist'));
+        $connection = new Connection($mock, 'amqp://guest:guest@localhost:5672/nope');
+
+        $this->expectException(ConnectionClosedException::class);
+        $this->expectExceptionMessage('vhost does not exist');
         $connection->open();
     }
 }

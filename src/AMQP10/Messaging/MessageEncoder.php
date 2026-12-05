@@ -6,6 +6,8 @@ namespace AMQP10\Messaging;
 
 use AMQP10\Protocol\Descriptor;
 use AMQP10\Protocol\TypeEncoder;
+use InvalidArgumentException;
+use Stringable;
 
 /**
  * Encodes a Message to AMQP 1.0 wire format (concatenated message sections).
@@ -44,13 +46,7 @@ class MessageEncoder
             $pairs = [];
             foreach ($annotations as $key => $value) {
                 $encodedKey = TypeEncoder::encodeSymbol((string) $key);
-                $encodedValue = match (true) {
-                    is_null($value) => TypeEncoder::encodeNull(),
-                    is_bool($value) => TypeEncoder::encodeBool($value),
-                    is_int($value) => TypeEncoder::encodeUlong($value),
-                    default => TypeEncoder::encodeString((string) $value),
-                };
-                $pairs[$encodedKey] = $encodedValue;
+                $pairs[$encodedKey] = self::encodeSimpleValue($value, "annotation '$key'");
             }
             $sections .= self::sectionMap(Descriptor::MSG_ANNOTATIONS, $pairs);
         }
@@ -93,7 +89,7 @@ class MessageEncoder
         if (! empty($appProps)) {
             $pairs = [];
             foreach ($appProps as $key => $value) {
-                $pairs[TypeEncoder::encodeString($key)] = TypeEncoder::encodeString((string) $value);
+                $pairs[TypeEncoder::encodeString((string) $key)] = self::encodeSimpleValue($value, "application property '$key'");
             }
             $sections .= self::sectionMap(Descriptor::MSG_APPLICATION_PROPS, $pairs);
         }
@@ -105,6 +101,25 @@ class MessageEncoder
         );
 
         return $sections;
+    }
+
+    /**
+     * Encode a scalar keeping its type, as application-properties and annotations require
+     * (spec §3.2.5: simple types only). Integers are signed longs, floats are doubles.
+     */
+    private static function encodeSimpleValue(mixed $value, string $what): string
+    {
+        return match (true) {
+            $value === null => TypeEncoder::encodeNull(),
+            is_bool($value) => TypeEncoder::encodeBool($value),
+            is_int($value) => TypeEncoder::encodeLong($value),
+            is_float($value) => TypeEncoder::encodeDouble($value),
+            is_string($value) => TypeEncoder::encodeString($value),
+            $value instanceof Stringable => TypeEncoder::encodeString((string) $value),
+            default => throw new InvalidArgumentException(
+                "Unsupported value type for $what: " . get_debug_type($value) . ' (expected scalar or null)'
+            ),
+        };
     }
 
     /**

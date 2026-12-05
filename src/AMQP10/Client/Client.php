@@ -52,6 +52,7 @@ class Client
 
         $this->connection = $connection;
         $this->session = new Session($transport, channel: 0, timeout: $this->config->timeout);
+        $this->session->feed($connection->takeBufferedBytes());
         $this->session->begin();
 
         // Schedule heartbeat at half the negotiated idle timeout
@@ -85,16 +86,33 @@ class Client
         return $this->connect();
     }
 
+    /**
+     * Close the connection. Best-effort: a connection that is already dead (broker restart,
+     * network failure) is cleaned up without throwing, so close() and reconnect() always work.
+     */
     public function close(): void
     {
         $this->cancelHeartbeat();
-        $this->management?->close();
+        $management = $this->management;
+        $session = $this->session;
+        $connection = $this->connection;
         $this->management = null;
-        $this->session?->end();
-        $this->connection?->close();
-        $this->connection = null;
         $this->session = null;
+        $this->connection = null;
         $this->activeTransport = null;
+
+        self::quietly(static fn() => $management?->close());
+        self::quietly(static fn() => $session?->end());
+        self::quietly(static fn() => $connection?->close());
+    }
+
+    private static function quietly(callable $fn): void
+    {
+        try {
+            $fn();
+        } catch (Throwable) {
+            // Peer already gone; nothing more to release.
+        }
     }
 
     private function cancelHeartbeat(): void

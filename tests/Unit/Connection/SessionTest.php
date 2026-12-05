@@ -12,6 +12,7 @@ use AMQP10\Protocol\PerformativeEncoder;
 use AMQP10\Protocol\TypeDecoder;
 use AMQP10\Tests\Mocks\TransportMock;
 use PHPUnit\Framework\TestCase;
+use AMQP10\Exception\ConnectionFailedException;
 use RuntimeException;
 
 class SessionTest extends TestCase
@@ -83,7 +84,7 @@ class SessionTest extends TestCase
         $mock = new TransportMock();
         $session = new Session($mock, channel: 0);
 
-        $this->expectException(RuntimeException::class);
+        $this->expectException(ConnectionFailedException::class);
         $session->begin();
     }
 

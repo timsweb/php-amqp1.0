@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Publishing after ~30s idle threw `FrameException`: broker heartbeat frames reached the publisher.
+  Heartbeats are now consumed by the session and never surface.
+- `credit(1)` consumers stopped after one message, and credit top-ups did not refill the window.
+  The consumer now tops up to the full credit, counting from the broker's delivery-count.
+- `withIdleTimeout()` below the 30s transport timeout had no effect.
+- Virtual hosts were ignored: RabbitMQ only selects a vhost from `vhost:<name>`, so `amqp://host/v1`
+  silently used `/`. The OPEN hostname now carries the prefix.
+- Percent-encoded usernames and passwords in the URI were sent still encoded.
+- A broker refusing a link (e.g. unknown queue) went unnoticed until a 30s timeout. It now throws
+  `LinkRefusedException` straight away, carrying the broker's error.
+- A broker CLOSE or END is now reported immediately as `ConnectionClosedException` with the broker's
+  error, instead of a timeout.
+- Reconnect: `Client::close()` no longer throws on a dead connection, publisher connection loss is
+  retried, and `withReconnect()` consumers now reconnect when the connection drops. The retry budget
+  resets after a successful delivery.
+- Received messages now expose `subject()`, `durable()`, `priority()` and `ttl()`. AmqpValue string
+  bodies and multi-section bodies are decoded.
+- Application properties and annotations keep their types (int → long, float → double, bool, null).
+  Previously everything became a string; non-scalar values now throw `InvalidArgumentException`.
+- The decoder throws `FrameException` on truncated input, instead of PHP warnings and `TypeError`.
+
+### Changed (breaking)
+- `TransportInterface::read()` takes an optional `?float $timeout` argument; custom transports
+  must add it.
+- Connection loss while awaiting a publish outcome throws `ConnectionFailedException`
+  (was `PublishException`).
+- `PerformativeEncoder::close()` now takes `(channel, errorCondition, errorDescription)` and encodes a
+  spec-compliant error.
+
 ### Changed
 - PHP 8.6 support: CI now tests PHP 8.2–8.6, plus a lowest-dependency job on 8.6.
 - `revolt/event-loop` minimum raised to `^1.0.8`; v1.0.0–1.0.7 emit "Increment on non-numeric string"

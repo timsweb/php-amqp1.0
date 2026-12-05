@@ -7,7 +7,7 @@ namespace AMQP10\Messaging;
 use AMQP10\Connection\SenderLink;
 use AMQP10\Connection\Session;
 use AMQP10\Exception\MessageTimeoutException;
-use AMQP10\Exception\PublishException;
+use AMQP10\Exception\ConnectionFailedException;
 use AMQP10\Protocol\Descriptor;
 use AMQP10\Protocol\FrameParser;
 use AMQP10\Protocol\PerformativeEncoder;
@@ -65,15 +65,16 @@ class Publisher
     {
         $deadline = microtime(true) + $this->timeout;
         while (true) {
-            if (microtime(true) >= $deadline) {
+            $remaining = $deadline - microtime(true);
+            if ($remaining <= 0) {
                 throw new MessageTimeoutException(
                     "Timeout after {$this->timeout}s awaiting disposition for delivery $deliveryId"
                 );
             }
-            $frame = $this->session->nextFrame();
+            $frame = $this->session->nextFrame($remaining);
             if ($frame === null) {
                 if (! $this->session->transport()->isConnected()) {
-                    throw new PublishException('Connection closed while awaiting outcome');
+                    throw new ConnectionFailedException('Connection closed while awaiting outcome');
                 }
 
                 continue;

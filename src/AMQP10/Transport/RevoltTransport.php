@@ -76,19 +76,19 @@ class RevoltTransport implements TransportInterface
         }
     }
 
-    public function read(int $length = 4096): ?string
+    public function read(int $length = 4096, ?float $timeout = null): ?string
     {
         if ($this->stream === null) {
             throw new ConnectionFailedException('Not connected');
         }
         if (Fiber::getCurrent() !== null) {
-            return $this->readInFiber($length);
+            return $this->readInFiber($length, $timeout ?? $this->readTimeout);
         }
         $result = null;
         $exception = null;
-        EventLoop::queue(function () use ($length, &$result, &$exception): void {
+        EventLoop::queue(function () use ($length, $timeout, &$result, &$exception): void {
             try {
-                $result = $this->readInFiber($length);
+                $result = $this->readInFiber($length, $timeout ?? $this->readTimeout);
             } catch (Throwable $e) {
                 $exception = $e;
             }
@@ -128,7 +128,7 @@ class RevoltTransport implements TransportInterface
         }
     }
 
-    private function readInFiber(int $length): ?string
+    private function readInFiber(int $length, float $timeout): ?string
     {
         assert($this->stream !== null);
         $length = max(1, $length);
@@ -154,7 +154,7 @@ class RevoltTransport implements TransportInterface
                 $suspension->resume(true);
             }
         });
-        $timeoutId = EventLoop::delay($this->readTimeout, function () use ($suspension, &$resolved) {
+        $timeoutId = EventLoop::delay(max(0.0, $timeout), function () use ($suspension, &$resolved) {
             if (! $resolved) {
                 $resolved = true;
                 $suspension->resume(false);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AMQP10\Tests\Mocks;
 
+use AMQP10\Exception\ConnectionFailedException;
 use AMQP10\Transport\TransportInterface;
 
 class TransportMock implements TransportInterface
@@ -15,6 +16,11 @@ class TransportMock implements TransportInterface
     private string $outgoing = '';
 
     private bool $emptyReadMode = false;
+
+    private bool $failSends = false;
+
+    /** @var array<int, float|null> Timeouts passed to read(), in call order. */
+    public array $readTimeouts = [];
 
     public function connect(string $uri): void
     {
@@ -28,6 +34,9 @@ class TransportMock implements TransportInterface
 
     public function send(string $bytes): void
     {
+        if ($this->failSends) {
+            throw new ConnectionFailedException('Failed to write to socket');
+        }
         $this->outgoing .= $bytes;
     }
 
@@ -36,8 +45,17 @@ class TransportMock implements TransportInterface
         $this->emptyReadMode = $emptyForever;
     }
 
-    public function read(int $length = 4096): ?string
+    /** Make every subsequent send() fail, as on a socket the peer has closed. */
+    public function failSends(bool $fail = true): void
     {
+        $this->failSends = $fail;
+    }
+
+    public function read(int $length = 4096, ?float $timeout = null): ?string
+    {
+        if (count($this->readTimeouts) < 1000) { // bounded: polling loops call read() very often
+            $this->readTimeouts[] = $timeout;
+        }
         if ($this->emptyReadMode) {
             return '';
         }

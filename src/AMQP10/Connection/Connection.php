@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AMQP10\Connection;
 
 use AMQP10\Exception\AuthenticationException;
+use AMQP10\Exception\ConnectionClosedException;
 use AMQP10\Exception\ConnectionFailedException;
 use AMQP10\Exception\MessageTimeoutException;
 use AMQP10\Protocol\Descriptor;
@@ -46,9 +47,10 @@ class Connection
         $parts = parse_url($this->uri);
         $this->transport->connect($this->uri);
 
+        // parse_url() leaves percent-encoding intact; RFC 3986 userinfo must be decoded.
         $sasl = $this->sasl ?? Sasl::plain(
-            $parts['user'] ?? 'guest',
-            $parts['pass'] ?? 'guest',
+            rawurldecode($parts['user'] ?? 'guest'),
+            rawurldecode($parts['pass'] ?? 'guest'),
         );
 
         $this->saslHandshake($sasl);
@@ -59,9 +61,13 @@ class Connection
     public function close(): void
     {
         if ($this->open) {
-            $this->transport->send(PerformativeEncoder::close(channel: 0));
-            $this->transport->disconnect();
             $this->open = false;
+            try {
+                $this->transport->send(PerformativeEncoder::close(channel: 0));
+            } finally {
+                // Always release the socket, even if the peer is already gone.
+                $this->transport->disconnect();
+            }
         }
     }
 
@@ -80,13 +86,29 @@ class Connection
         return $this->negotiatedIdleTimeout;
     }
 
+    /**
+     * Bytes read from the transport beyond the broker's OPEN frame. The caller must hand these to
+     * the Session, otherwise a frame the broker sent straight after OPEN (e.g. CLOSE) is lost.
+     */
+    public function takeBufferedBytes(): string
+    {
+        $bytes = $this->buffer;
+        $this->buffer = '';
+
+        return $bytes;
+    }
+
+    /**
+     * Value for the OPEN hostname field. RabbitMQ selects a virtual host only when the hostname
+     * is "vhost:<name>"; any other value silently selects the default vhost "/".
+     */
     private static function resolveVhost(string $uri): string
     {
         $parts = parse_url($uri);
         $host = $parts['host'] ?? 'localhost';
-        $path = isset($parts['path']) ? urldecode(ltrim($parts['path'], '/')) : '';
+        $path = isset($parts['path']) ? rawurldecode(ltrim($parts['path'], '/')) : '';
 
-        return $path !== '' ? $path : $host;
+        return $path !== '' ? "vhost:$path" : $host;
     }
 
     private function saslHandshake(Sasl $sasl): void
@@ -127,6 +149,16 @@ class Connection
         $openFrame = $this->readNextFrame();
         $body = FrameParser::extractBody($openFrame);
         $open = (new TypeDecoder($body))->decode();
+
+        $descriptor = is_array($open) ? ($open['descriptor'] ?? null) : null;
+        if ($descriptor === Descriptor::CLOSE) {
+            throw new ConnectionClosedException(
+                'Broker refused the connection' . Session::describeError($open['value'][0] ?? null),
+            );
+        }
+        if ($descriptor !== Descriptor::OPEN) {
+            throw new ConnectionFailedException('Expected open performative from broker');
+        }
 
         if (isset($open['value'][2]) && $open['value'][2] > 0) {
             $this->negotiatedMaxFrameSize = min($this->negotiatedMaxFrameSize, $open['value'][2]);

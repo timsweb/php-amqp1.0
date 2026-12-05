@@ -46,9 +46,12 @@ class PerformativeEncoder
         return FrameBuilder::amqp(channel: 0, body: self::described(Descriptor::OPEN, $fields));
     }
 
-    public static function close(int $channel, ?string $errorDescription = null): string
+    /**
+     * @param  string|null  $errorCondition  e.g. 'amqp:internal-error'; omit for a clean close
+     */
+    public static function close(int $channel, ?string $errorCondition = null, ?string $errorDescription = null): string
     {
-        $fields = $errorDescription !== null ? [TypeEncoder::encodeString($errorDescription)] : [];
+        $fields = $errorCondition !== null ? [self::error($errorCondition, $errorDescription)] : [];
 
         return FrameBuilder::amqp(channel: $channel, body: self::described(Descriptor::CLOSE, $fields));
     }
@@ -123,12 +126,20 @@ class PerformativeEncoder
         return FrameBuilder::amqp(channel: $channel, body: self::described(Descriptor::ATTACH, $fields));
     }
 
-    public static function detach(int $channel, int $handle, bool $closed = true): string
-    {
+    public static function detach(
+        int $channel,
+        int $handle,
+        bool $closed = true,
+        ?string $errorCondition = null,
+        ?string $errorDescription = null,
+    ): string {
         $fields = [
             TypeEncoder::encodeUint($handle),
             TypeEncoder::encodeBool($closed),
         ];
+        if ($errorCondition !== null) {
+            $fields[] = self::error($errorCondition, $errorDescription);
+        }
 
         return FrameBuilder::amqp(channel: $channel, body: self::described(Descriptor::DETACH, $fields));
     }
@@ -249,6 +260,17 @@ class PerformativeEncoder
         $fields = [TypeEncoder::encodeUbyte($code)];
 
         return FrameBuilder::sasl(body: self::described(Descriptor::SASL_OUTCOME, $fields));
+    }
+
+    /** Encode an AMQP error (Transport §2.8.14): condition symbol + optional description. */
+    private static function error(string $condition, ?string $description): string
+    {
+        $fields = [TypeEncoder::encodeSymbol($condition)];
+        if ($description !== null) {
+            $fields[] = TypeEncoder::encodeString($description);
+        }
+
+        return self::described(Descriptor::ERROR, $fields);
     }
 
     /**

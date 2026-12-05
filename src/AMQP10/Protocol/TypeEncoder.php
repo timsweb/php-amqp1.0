@@ -38,8 +38,8 @@ class TypeEncoder
 
     public static function encodeUint(int $value): string
     {
-        if ($value < 0) {
-            throw new InvalidArgumentException("uint value must be >= 0, got $value");
+        if ($value < 0 || $value > 0xFFFFFFFF) {
+            throw new InvalidArgumentException("uint value must be 0..4294967295, got $value");
         }
         if ($value === 0) {
             return "\x43"; // uint0
@@ -67,6 +67,20 @@ class TypeEncoder
         $low = $value & 0xFFFFFFFF;
 
         return pack('C', TypeCode::ULONG) . pack('NN', $high, $low);
+    }
+
+    public static function encodeLong(int $value): string
+    {
+        if ($value >= -128 && $value <= 127) {
+            return pack('Cc', TypeCode::LONG_SMALL, $value);
+        }
+
+        return pack('C', TypeCode::LONG) . pack('J', $value);
+    }
+
+    public static function encodeDouble(float $value): string
+    {
+        return pack('C', TypeCode::DOUBLE) . pack('E', $value);
     }
 
     public static function encodeString(string $value): string

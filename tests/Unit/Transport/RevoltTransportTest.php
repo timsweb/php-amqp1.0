@@ -134,4 +134,23 @@ class RevoltTransportTest extends TestCase
 
         fclose($b);
     }
+
+    public function test_read_timeout_argument_overrides_default_read_timeout(): void
+    {
+        [$a, $b] = $this->socketPair();
+
+        $t = new RevoltTransport(readTimeout: 30.0);
+        $ref = new ReflectionProperty(RevoltTransport::class, 'stream');
+        $ref->setValue($t, $a);
+        stream_set_blocking($a, false);
+
+        $start = microtime(true);
+        $data = $t->read(4096, 0.1); // nothing is ever written to $b
+        $elapsed = microtime(true) - $start;
+
+        $this->assertSame('', $data);
+        $this->assertLessThan(1.0, $elapsed, 'read() must honour the per-call timeout, not the 30s default');
+
+        fclose($b);
+    }
 }
