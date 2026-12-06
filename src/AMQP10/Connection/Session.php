@@ -25,12 +25,18 @@ use Throwable;
  *  - session flow control (spec §2.5.6) is tracked in both directions; a session FLOW is sent
  *    whenever half of our incoming window has been used,
  *  - TRANSFER, FLOW and DETACH are routed by the broker's handle to the registered link,
- *  - DISPOSITION from the broker is routed by delivery id to the sender link that sent it,
+ *  - DISPOSITION from the broker is routed by delivery id to the sender link that sent it (unowned ids are dropped),
  *  - anything else is kept for readFrameOfType()/nextFrame().
  */
 class Session
 {
     private const SERIAL_MASK = 0xFFFFFFFF;
+
+    /**
+     * Most unclaimed frames kept for readFrameOfType()/nextFrame(). Only the newest matter (the
+     * BEGIN or ATTACH reply being awaited); older ones are dropped so they cannot pile up.
+     */
+    public const MAX_PENDING_FRAMES = 256;
 
     private bool $open = false;
 
@@ -433,6 +439,9 @@ class Session
             $this->account($descriptor, $fields, $frame);
             if (! $this->route($descriptor, $fields, $frame)) {
                 $this->pendingFrames[] = ['raw' => $frame, 'descriptor' => $descriptor];
+                if (count($this->pendingFrames) > self::MAX_PENDING_FRAMES) {
+                    array_shift($this->pendingFrames);
+                }
             }
         }
     }
@@ -542,21 +551,20 @@ class Session
         $role = $fields[0] ?? null;
         $first = $fields[1] ?? null;
         if ($role !== PerformativeEncoder::ROLE_RECEIVER || ! is_int($first)) {
-            return false; // broker settling deliveries it sent us: nothing to route
+            return true; // broker settling deliveries it sent us: nothing to do
         }
         $last = is_int($fields[2] ?? null) ? $fields[2] : $first;
         $state = $fields[4] ?? null;
-        $routed = false;
         for ($id = $first, $n = 0; $n <= self::serialDiff($last, $first); $id = ($id + 1) & self::SERIAL_MASK, $n++) {
             $owner = $this->deliveryOwners[$id] ?? null;
             if ($owner !== null) {
                 unset($this->deliveryOwners[$id]);
                 $owner->onDisposition($id, $state);
-                $routed = true;
             }
         }
 
-        return $routed;
+        // Always consumed: an id nobody owns (its publish timed out) has no one left to tell.
+        return true;
     }
 
     /** $a - $b in uint32 serial-number arithmetic (RFC 1982), as a signed int. */

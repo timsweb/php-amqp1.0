@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AMQP10\Tests\Integration;
 
 use AMQP10\Messaging\Message;
+use Throwable;
 
 /**
  * Basic publish/consume integration tests against IBM MQ.
@@ -74,7 +75,7 @@ class IbmMqPublishConsumeTest extends IbmMqTestCase
             $start = microtime(true);
             try {
                 $client->consume('NO.SUCH.QUEUE')->withSourceCapabilities(['queue'])->consumer()->receive();
-            } catch (\Throwable $e) {
+            } catch (Throwable $e) {
                 $caught = $e;
             }
             $elapsed = microtime(true) - $start;
@@ -98,7 +99,7 @@ class IbmMqPublishConsumeTest extends IbmMqTestCase
             $start = microtime(true);
             try {
                 $outcome = $client->publish('NO.SUCH.QUEUE')->withTargetCapabilities(['queue'])->withMessageToAddress()->send(new Message('x'));
-            } catch (\Throwable $e) {
+            } catch (Throwable $e) {
                 $caught = $e;
             }
             $elapsed = microtime(true) - $start;

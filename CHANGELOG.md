@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A publisher and a consumer on one client discarded each other's frames. Frames are now routed to
   their link by handle and delivery id.
 - The management reply link ran out of credit after 10 requests on one `Management` instance.
+- Frames nobody claimed piled up in memory for the life of the process. Unowned DISPOSITIONs (e.g.
+  for a publish that already timed out) are now dropped, and other unclaimed frames are capped at
+  `Session::MAX_PENDING_FRAMES` (256), with the oldest dropped first.
 - Publishing after ~30s idle threw `FrameException`: broker heartbeat frames reached the publisher.
   Heartbeats are now consumed by the session and never surface.
 - `credit(1)` consumers stopped after one message, and credit top-ups did not refill the window.
@@ -46,7 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SenderLink::transfer()` blocks until the broker grants credit, and throws `MessageTimeoutException`
   if none arrives in time.
 - New exceptions: `LinkDetachedException` (broker detached a link in use) and `LinkLimitException`
-  (all link handles in use).
+  (all link handles in use). `LinkRefusedException` now extends `LinkDetachedException`: IBM MQ
+  accepts a link to an unknown queue and then detaches it, where RabbitMQ refuses the ATTACH. Catch
+  `LinkDetachedException` to handle both.
 - `TransportInterface::read()` takes an optional `?float $timeout` argument; custom transports
   must add it.
 - Connection loss while awaiting a publish outcome throws `ConnectionFailedException`

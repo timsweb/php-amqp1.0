@@ -281,6 +281,12 @@ RabbitMQ 4.2 enforces both levels, measured on 2026-12-05:
 
 RabbitMQ 4.x only honours the OPEN `hostname` field as a virtual host when it is prefixed with `vhost:`. A bare name such as `production` is accepted and **silently uses the default vhost `/`**. An unknown `vhost:<name>` makes the broker drop the TCP connection without a CLOSE frame (the broker logs `virtual host '...' does not exist`). `Connection::resolveVhost()` adds the prefix only when the URI has a path, so URIs ending in `/` (e.g. IBM MQ's) still send the plain host name.
 
+### 16. IBM MQ accepts links to unknown queues, then detaches them
+
+RabbitMQ refuses an ATTACH to a missing queue (null terminus in its reply, then DETACH). IBM MQ 9.4.2 instead echoes the terminus, so the link looks attached, and detaches it about a millisecond later with `amqp:not-found` (`AMQXR2097E ... MQRC 2085`). The client reports this as `LinkDetachedException`, the parent of `LinkRefusedException`. Measured on 2026-12-06 with `IbmMqPublishConsumeTest`.
+
+To empty an IBM MQ queue from MQSC use `CLEAR QLOCAL(name)`. There is no `PURGE QLOCAL` command.
+
 ## Debugging Tips
 
 **Capture what's being sent:** Add a hex dump before `$session->transport()->send(...)` in `ReceiverLink::attach()` to inspect the raw ATTACH frame.
