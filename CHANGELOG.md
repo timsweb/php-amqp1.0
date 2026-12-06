@@ -69,8 +69,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `revolt/event-loop` minimum raised to `^1.0.8`; v1.0.0–1.0.7 emit "Increment on non-numeric string"
   deprecations on PHP 8.3+.
 - PHPUnit now fails on any deprecation, notice or warning.
-- Dev: `laravel/pint` raised to `^1.31` (earlier versions emit `spl_object_hash()` deprecations on PHP 8.6);
-  Pint itself now requires PHP 8.3+.
+- Dev: `laravel/pint` is no longer in `require-dev`; install it globally (`composer global require
+  laravel/pint:^1.31`). Pint 1.31+ is needed for a deprecation-free run on PHP 8.6 but requires PHP 8.3,
+  and locking it broke `composer install` on PHP 8.2.
 
 ## [0.1.0] - 2026-03-15
 

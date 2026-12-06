@@ -42,8 +42,11 @@ jobs:
       - name: Run PHPStan
         run: vendor/bin/phpstan analyse
 
-      # Code style is PHP-version independent, so check it once. Pint >= 1.31 (needed for a
-      # deprecation-free run on PHP 8.6) itself requires PHP >= 8.3.
+      # Code style is PHP-version independent, so check it once. Pint is not in require-dev:
+      # Pint >= 1.31 (needed for a deprecation-free run on PHP 8.6) requires PHP >= 8.3, and a
+      # dev dependency in composer.lock that excludes PHP 8.2 breaks `composer install` there.
       - name: Run Laravel Pint
         if: matrix.php-version == '8.6' && matrix.dependencies == 'locked'
-        run: ./vendor/bin/pint --test
+        run: |
+          composer global require laravel/pint:^1.31 --no-interaction --no-progress
+          "$(composer global config bin-dir --absolute --quiet)/pint" --test

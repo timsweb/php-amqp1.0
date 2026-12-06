@@ -76,16 +76,21 @@ The `Integration` suite covers RabbitMQ only; `Artemis` covers Apache ActiveMQ A
 This project uses **Laravel Pint** with the **PER 3.0** preset for automated style checking and fixes.
 
 ```bash
+# Pint is installed globally, not via require-dev (see below)
+composer global require laravel/pint:^1.31
+
 # Check code style
-./vendor/bin/pint --test   # Pint requires PHP 8.3+
+pint --test
 
 # Auto-fix style issues
-./vendor/bin/pint
+pint
 ```
 
 **PER 3.0** (PHP-ECMA-Reference) is a modern, opinionated coding standard based on PSR-12 but with stricter rules. See the [PER specification](https://github.com/php-fig/per) for details.
 
-Style checking runs automatically in CI via `./vendor/bin/pint --test`. New code should pass Pint before committing.
+Style checking runs automatically in CI via `pint --test` on the PHP 8.6 job. New code should pass Pint before committing.
+
+Pint is deliberately **not** in `require-dev`. Pint 1.31+ requires PHP 8.3, and `composer.lock` is shared by every PHP version in the CI matrix: a locked dev dependency that excludes PHP 8.2 makes `composer install` fail on 8.2 before any test runs. Run `composer check-platform-reqs --lock` on the lowest supported PHP before adding a dev dependency.
 
 ---
 
