@@ -153,7 +153,7 @@ abstract class IbmMqTestCase extends BrokerTestCase
         if (self::$container !== null) {
             self::$container->execute([
                 'bash', '-c',
-                'echo ' . escapeshellarg("PURGE QLOCAL({$queueName})") . ' | runmqsc QM1',
+                'echo ' . escapeshellarg("CLEAR QLOCAL({$queueName})") . ' | runmqsc QM1',
             ]);
         }
     }
