@@ -132,6 +132,28 @@ class ConnectionLossTest extends TestCase
         $this->assertSame(['before', 'after'], $seen);
         $this->assertSame(1, $client->reconnects);
     }
+
+    /** Final-review regression: broker CLOSE must be visible through Client::isConnected(). */
+    public function test_client_reports_disconnected_after_broker_closes_connection(): void
+    {
+        $mock = new TransportMock();
+        $mock->queueIncoming(FrameBuilder::saslProtocolHeader());
+        $mock->queueIncoming(PerformativeEncoder::saslMechanisms(['PLAIN']));
+        $mock->queueIncoming(PerformativeEncoder::saslOutcome(0));
+        $mock->queueIncoming(FrameBuilder::amqpProtocolHeader());
+        $mock->queueIncoming(PerformativeEncoder::open(containerId: 'server'));
+        $mock->queueIncoming(PerformativeEncoder::begin(channel: 0, remoteChannel: 0));
+        $client = (new Client('amqp://guest:guest@localhost/', transport: $mock))->withTimeout(0.5)->connect();
+        $mock->queueIncoming(PerformativeEncoder::close(0, 'amqp:connection:forced', 'admin closed'));
+
+        try {
+            $client->session()->pump(0.05);
+            $this->fail('Expected the broker CLOSE to surface');
+        } catch (\AMQP10\Exception\ConnectionClosedException) {
+        }
+
+        $this->assertFalse($client->isConnected());
+    }
 }
 
 /** Frame factories usable from the anonymous client class above. */

@@ -135,7 +135,8 @@ class Client
 
     public function isConnected(): bool
     {
-        return $this->connection?->isOpen() ?? false;
+        // The session sees a broker CLOSE/END first; the connection object does not.
+        return ($this->connection?->isOpen() ?? false) && ($this->session?->isOpen() ?? true);
     }
 
     // --- Fluent config — do NOT mutate; return new instance ---
