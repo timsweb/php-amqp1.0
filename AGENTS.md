@@ -157,13 +157,18 @@ $client->consume($address)->offset(Offset::first())->filterBloom(['invoices'])->
 
 This does not apply to classic or quorum queues.
 
-### 3. Stale DETACH frames accumulate across operations on the shared session
+### 3. Session is the only frame reader; links are routed to by the broker's handle
 
-The `Client` reuses a single session for all operations. `SenderLink::detach()` and `ReceiverLink::detach()` send DETACH frames but do **not** wait for the server's DETACH response (by design — it's best-effort on close). Those server DETACH responses sit in `Session::$pendingFrames`.
+The `Client` shares one session between management, publishers and consumers, so every incoming frame must reach the right party. `Session` does this in two steps per frame:
 
-If a subsequent `readFrameOfType(Descriptor::ATTACH)` scan encounters one of these stale DETACHes, it must not throw unless the DETACH handle matches the handle currently being attached. This is why `readFrameOfType` accepts an optional `$rejectOnDetachHandle` parameter and `extractDetachHandle()` exists.
+1. `account()`: session-level bookkeeping, exactly once per frame. This covers incoming/outgoing windows, throwing on CLOSE/END, and dropping heartbeats.
+2. `route()`: TRANSFER/FLOW/DETACH go to the link registered for the **broker's** handle (field 1 of its ATTACH reply, which may differ from ours). DISPOSITION goes to the sender that owns each delivery id in `[first, last]`. Anything unclaimed stays in `pendingFrames` for `readFrameOfType()`/`nextFrame()`.
 
-Without handle-aware DETACH detection, every consumer attach after a management close would spuriously throw.
+Never read frames with `nextFrame()` in messaging code. Wait on your link's inbox (`ReceiverLink::takeTransfer()`, `SenderLink::takeDisposition()`) and call `Session::pump($remaining)` between checks. The old pattern of reading `nextFrame()` and discarding what you don't want silently drops other links' frames.
+
+The broker's ATTACH reply and its first FLOW/TRANSFERs often arrive in **one** read, before the link is registered. Those frames stay pending and `awaitAttach()` replays them. Replays go through `route()` only, so windows are not counted twice.
+
+Handles are freed (and reused, lowest first) only when the broker's DETACH for that link arrives. A broker-initiated DETACH must be answered (spec §2.6.5).
 
 ### 4. Bloom filter: multiple values must be a LIST of strings, not an ARRAY of symbols
 
@@ -262,6 +267,19 @@ IBM MQ 9.4.2's `AMQPServerSessionV10.processProtonUpdates` throws `java.lang.Nul
 `TypeDecoder` decodes both `STR8` and `SYM8` to plain PHP strings, so unit tests asserting decoded map structure can't tell whether the encoder chose the right AMQP type. Always validate filter behaviour against a live RabbitMQ instance when changing encoding logic.
 
 ---
+
+### 14. Flow control: obey credit and windows, and keep advancing ours
+
+RabbitMQ 4.2 enforces both levels, measured on 2026-12-05:
+
+- **Session (§2.5.6).** BEGIN reply `incoming-window=400`. Each TRANSFER *frame* uses one unit. The client sends a session FLOW when half its own incoming window is used. Without that, a consumer stalls for good after exactly `incoming-window` transfers (2048 here).
+- **Link (§2.6.7).** RabbitMQ grants a new sender `link-credit=170`. Each *delivery* (however many frames) uses one credit. Exceeding it gets `amqp:link:transfer-limit-exceeded`, then the **whole session** is closed, and every later send on it fails. `SenderLink::transfer()` therefore waits for credit.
+- `link-credit` is relative to `delivery-count`. Receivers top up with `grantCredit($credit, $deliveryCount)` from the sender's initial-delivery-count (ATTACH field 9). Senders compute `flow.delivery-count + flow.link-credit - deliveryCount`. All of these are uint32 serial numbers: wrap with `& 0xFFFFFFFF`.
+- Every link that receives must replenish credit, management's reply link included (it used to run dry after 10 requests).
+
+### 15. RabbitMQ selects the vhost from `vhost:<name>` in the OPEN hostname
+
+RabbitMQ 4.x only honours the OPEN `hostname` field as a virtual host when it is prefixed with `vhost:`. A bare name such as `production` is accepted and **silently uses the default vhost `/`**. An unknown `vhost:<name>` makes the broker drop the TCP connection without a CLOSE frame (the broker logs `virtual host '...' does not exist`). `Connection::resolveVhost()` adds the prefix only when the URI has a path, so URIs ending in `/` (e.g. IBM MQ's) still send the plain host name.
 
 ## Debugging Tips
 

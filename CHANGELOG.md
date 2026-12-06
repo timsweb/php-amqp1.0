@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Consumers stalled for good after ~2048 messages per connection: the session incoming window was
+  never advanced. Session flow control is now implemented both ways (spec §2.5.6).
+- Fire-and-forget publishing ignored link credit, so RabbitMQ detached the link
+  (`transfer-limit-exceeded`) and closed the session, and later sends were silently lost. Senders now
+  wait for credit (spec §2.6.7).
+- Each `$client->publish($address)` opened a new link that was never closed, so the session ran out
+  of handles after ~255 calls. Builders with the same settings now share one link per connection, and
+  handles are reused after detach.
+- A publisher and a consumer on one client discarded each other's frames. Frames are now routed to
+  their link by handle and delivery id.
+- The management reply link ran out of credit after 10 requests on one `Management` instance.
 - Publishing after ~30s idle threw `FrameException`: broker heartbeat frames reached the publisher.
   Heartbeats are now consumed by the session and never surface.
 - `credit(1)` consumers stopped after one message, and credit top-ups did not refill the window.
@@ -30,6 +41,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The decoder throws `FrameException` on truncated input, instead of PHP warnings and `TypeError`.
 
 ### Changed (breaking)
+- `Session::nextFrame()` returns only frames no link claimed. Link traffic is delivered to
+  `ReceiverLink::takeTransfer()` / `SenderLink::takeDisposition()`.
+- `SenderLink::transfer()` blocks until the broker grants credit, and throws `MessageTimeoutException`
+  if none arrives in time.
+- New exceptions: `LinkDetachedException` (broker detached a link in use) and `LinkLimitException`
+  (all link handles in use).
 - `TransportInterface::read()` takes an optional `?float $timeout` argument; custom transports
   must add it.
 - Connection loss while awaiting a publish outcome throws `ConnectionFailedException`
