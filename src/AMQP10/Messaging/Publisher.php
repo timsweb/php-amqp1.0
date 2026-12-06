@@ -59,6 +59,12 @@ class Publisher
         $this->link->detach();
     }
 
+    /** Whether this publisher can still send: not closed, and not detached by the broker. */
+    public function isUsable(): bool
+    {
+        return $this->link->isAttached();
+    }
+
     private function awaitOutcome(int $deliveryId): Outcome
     {
         $deadline = microtime(true) + $this->timeout;

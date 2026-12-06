@@ -17,6 +17,7 @@ use AMQP10\Protocol\TypeDecoder;
 use AMQP10\Tests\Mocks\Frames;
 use AMQP10\Tests\Mocks\TransportMock;
 use PHPUnit\Framework\TestCase;
+use Closure;
 
 class PublisherTest extends TestCase
 {
@@ -158,6 +159,7 @@ class PublisherTest extends TestCase
 
         $client = $this->createMock(Client::class);
         $client->method('session')->willReturn($session);
+        $client->method('sharedPublisher')->willReturnCallback(static fn(string $key, Closure $factory) => $factory());
 
         $builder = new PublisherBuilder($client, '/queues/test');
         $outcome = $builder->send(new Message('hello'));
@@ -234,6 +236,7 @@ class PublisherTest extends TestCase
 
         $client = $this->createMock(Client::class);
         $client->method('session')->willReturn($session);
+        $client->method('sharedPublisher')->willReturnCallback(static fn(string $key, Closure $factory) => $factory());
 
         $builder = new PublisherBuilder($client, '/queues/test');
         $publisher = $builder->publisher();

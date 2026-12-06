@@ -105,19 +105,34 @@ class PublisherBuilder
 
     public function publisher(): Publisher
     {
-        if ($this->cachedPublisher === null) {
-            $this->cachedPublisher = new Publisher(
-                $this->client->session(),
-                $this->address,
-                $this->timeout,
-                $this->preSettled,
-                $this->maxFrameSize,
-                $this->targetCapabilities,
-                $this->messageToAddress,
+        if ($this->cachedPublisher === null || ! $this->cachedPublisher->isUsable()) {
+            $this->cachedPublisher = $this->client->sharedPublisher(
+                $this->shareKey(),
+                fn(): Publisher => new Publisher(
+                    $this->client->session(),
+                    $this->address,
+                    $this->timeout,
+                    $this->preSettled,
+                    $this->maxFrameSize,
+                    $this->targetCapabilities,
+                    $this->messageToAddress,
+                ),
             );
         }
 
         return $this->cachedPublisher;
+    }
+
+    /** Builders whose links would be identical share one Publisher (and one link) per connection. */
+    private function shareKey(): string
+    {
+        return json_encode([
+            $this->address,
+            $this->preSettled,
+            $this->targetCapabilities,
+            $this->messageToAddress,
+            $this->timeout,
+        ], JSON_THROW_ON_ERROR);
     }
 
     public function close(): void

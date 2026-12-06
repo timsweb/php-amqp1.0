@@ -9,11 +9,13 @@ use AMQP10\Connection\Sasl;
 use AMQP10\Connection\Session;
 use AMQP10\Management\Management;
 use AMQP10\Messaging\ConsumerBuilder;
+use AMQP10\Messaging\Publisher;
 use AMQP10\Messaging\PublisherBuilder;
 use AMQP10\Protocol\FrameBuilder;
 use AMQP10\Transport\RevoltTransport;
 use AMQP10\Transport\TransportInterface;
 use Revolt\EventLoop;
+use Closure;
 use RuntimeException;
 use Throwable;
 
@@ -29,6 +31,9 @@ class Client
     private ?string $heartbeatTimerId = null;
 
     private ?Management $management = null;
+
+    /** @var array<string, Publisher> open publishers shared by PublisherBuilders, keyed by link settings */
+    private array $publishers = [];
 
     public function __construct(
         private readonly string $uri,
@@ -94,13 +99,18 @@ class Client
     {
         $this->cancelHeartbeat();
         $management = $this->management;
+        $publishers = $this->publishers;
         $session = $this->session;
+        $this->publishers = [];
         $connection = $this->connection;
         $this->management = null;
         $this->session = null;
         $this->connection = null;
         $this->activeTransport = null;
 
+        foreach ($publishers as $publisher) {
+            self::quietly(static fn() => $publisher->close());
+        }
         self::quietly(static fn() => $management?->close());
         self::quietly(static fn() => $session?->end());
         self::quietly(static fn() => $connection?->close());
@@ -175,6 +185,23 @@ class Client
     public function consume(string $address): ConsumerBuilder
     {
         return new ConsumerBuilder($this, $address, $this->config->timeout);
+    }
+
+    /**
+     * The open Publisher for $key, created with $factory if there is none (or it was closed).
+     * Lets every `publish($address)` call reuse one link instead of attaching a new one.
+     *
+     * @param  Closure(): Publisher  $factory
+     */
+    public function sharedPublisher(string $key, Closure $factory): Publisher
+    {
+        $publisher = $this->publishers[$key] ?? null;
+        if ($publisher === null || ! $publisher->isUsable()) {
+            $publisher = $factory();
+            $this->publishers[$key] = $publisher;
+        }
+
+        return $publisher;
     }
 
     public function management(): Management
