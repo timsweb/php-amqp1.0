@@ -16,6 +16,7 @@ use AMQP10\Protocol\FrameBuilder;
 use AMQP10\Protocol\FrameParser;
 use AMQP10\Protocol\PerformativeEncoder;
 use AMQP10\Protocol\TypeDecoder;
+use AMQP10\Tests\Mocks\Frames;
 use AMQP10\Tests\Mocks\TransportMock;
 use PHPUnit\Framework\TestCase;
 
@@ -69,8 +70,9 @@ class SessionFrameHandlingTest extends TestCase
     {
         [$mock, $session] = $this->makeSession();
         $mock->queueIncoming($this->senderAttachReply());
-        $mock->queueIncoming(FrameBuilder::heartbeat());
-        $mock->queueIncoming(PerformativeEncoder::disposition(
+        $mock->queueIncoming(Frames::credit());
+        // The heartbeat arrives while the publisher is awaiting its outcome.
+        $mock->queueAfterSending(Descriptor::TRANSFER, FrameBuilder::heartbeat() . PerformativeEncoder::disposition(
             channel: 0,
             role: PerformativeEncoder::ROLE_RECEIVER,
             first: 0,

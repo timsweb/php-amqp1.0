@@ -150,19 +150,22 @@ class PerformativeEncoder
         int $incomingWindow,
         int $nextOutgoingId,
         int $outgoingWindow,
-        int $handle,
-        int $deliveryCount,
-        int $linkCredit,
+        ?int $handle = null,
+        ?int $deliveryCount = null,
+        ?int $linkCredit = null,
     ): string {
         $fields = [
             TypeEncoder::encodeUint($nextIncomingId),
             TypeEncoder::encodeUint($incomingWindow),
             TypeEncoder::encodeUint($nextOutgoingId),
             TypeEncoder::encodeUint($outgoingWindow),
-            TypeEncoder::encodeUint($handle),
-            TypeEncoder::encodeUint($deliveryCount),
-            TypeEncoder::encodeUint($linkCredit),
         ];
+        // Without a handle this is a session-level FLOW (spec §2.7.4): link fields are omitted.
+        if ($handle !== null) {
+            $fields[] = TypeEncoder::encodeUint($handle);
+            $fields[] = $deliveryCount !== null ? TypeEncoder::encodeUint($deliveryCount) : TypeEncoder::encodeNull();
+            $fields[] = TypeEncoder::encodeUint($linkCredit ?? 0);
+        }
 
         return FrameBuilder::amqp(channel: $channel, body: self::described(Descriptor::FLOW, $fields));
     }

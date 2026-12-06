@@ -37,6 +37,7 @@ class MultiFrameTransferTest extends TestCase
         // Inject as attached via reflection
         $ref = new ReflectionProperty(SenderLink::class, 'attached');
         $ref->setValue($link, true);
+        $link->onFlow(deliveryCount: 0, linkCredit: 1); // broker grants one delivery
 
         $payload = str_repeat('X', 600); // bigger than 512 byte frame limit
         $link->transfer($payload);

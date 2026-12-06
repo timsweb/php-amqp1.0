@@ -25,5 +25,6 @@ interface TransportInterface
      */
     public function read(int $length = 4096, ?float $timeout = null): ?string;
 
+    /** @phpstan-impure the answer changes as the peer closes the connection */
     public function isConnected(): bool;
 }

@@ -14,6 +14,7 @@ use AMQP10\Protocol\Descriptor;
 use AMQP10\Protocol\FrameParser;
 use AMQP10\Protocol\PerformativeEncoder;
 use AMQP10\Protocol\TypeDecoder;
+use AMQP10\Tests\Mocks\Frames;
 use AMQP10\Tests\Mocks\TransportMock;
 use PHPUnit\Framework\TestCase;
 
@@ -43,7 +44,8 @@ class PublisherTest extends TestCase
             source: null,
             target: '/queues/test',
         ));
-        $mock->queueIncoming(PerformativeEncoder::disposition(
+        $mock->queueIncoming(Frames::credit(handle: 0));
+        $mock->queueAfterSending(Descriptor::TRANSFER, PerformativeEncoder::disposition(
             channel: 0,
             role: PerformativeEncoder::ROLE_RECEIVER,
             first: 0,
@@ -83,7 +85,8 @@ class PublisherTest extends TestCase
             source: null,
             target: '/queues/test',
         ));
-        $mock->queueIncoming(PerformativeEncoder::disposition(
+        $mock->queueIncoming(Frames::credit(handle: 0));
+        $mock->queueAfterSending(Descriptor::TRANSFER, PerformativeEncoder::disposition(
             channel: 0,
             role: PerformativeEncoder::ROLE_RECEIVER,
             first: 0,
@@ -109,7 +112,8 @@ class PublisherTest extends TestCase
             source: null,
             target: '/queues/test',
         ));
-        $mock->queueIncoming(PerformativeEncoder::disposition(
+        $mock->queueIncoming(Frames::credit(handle: 0));
+        $mock->queueAfterSending(Descriptor::TRANSFER, PerformativeEncoder::disposition(
             channel: 0,
             role: PerformativeEncoder::ROLE_RECEIVER,
             first: 0,
@@ -143,7 +147,8 @@ class PublisherTest extends TestCase
             source: null,
             target: '/queues/test',
         ));
-        $mock->queueIncoming(PerformativeEncoder::disposition(
+        $mock->queueIncoming(Frames::credit(handle: 0));
+        $mock->queueAfterSending(Descriptor::TRANSFER, PerformativeEncoder::disposition(
             channel: 0,
             role: PerformativeEncoder::ROLE_RECEIVER,
             first: 0,
@@ -190,6 +195,7 @@ class PublisherTest extends TestCase
             source: null,
             target: '/queues/test',
         ));
+        $mock->queueIncoming(Frames::credit(handle: 0));
         // No DISPOSITION queued — will timeout
 
         $publisher = new Publisher($session, '/queues/test', timeout: 0.05);
@@ -210,14 +216,15 @@ class PublisherTest extends TestCase
             source: null,
             target: '/queues/test',
         ));
-        $mock->queueIncoming(PerformativeEncoder::disposition(
+        $mock->queueIncoming(Frames::credit(handle: 0));
+        $mock->queueAfterSending(Descriptor::TRANSFER, PerformativeEncoder::disposition(
             channel: 0,
             role: PerformativeEncoder::ROLE_RECEIVER,
             first: 0,
             settled: true,
             state: PerformativeEncoder::accepted(),
         ));
-        $mock->queueIncoming(PerformativeEncoder::disposition(
+        $mock->queueAfterSending(Descriptor::TRANSFER, PerformativeEncoder::disposition(
             channel: 0,
             role: PerformativeEncoder::ROLE_RECEIVER,
             first: 1,

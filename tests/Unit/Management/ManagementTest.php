@@ -15,6 +15,8 @@ use AMQP10\Management\QueueType;
 use AMQP10\Protocol\Descriptor;
 use AMQP10\Protocol\PerformativeEncoder;
 use AMQP10\Protocol\TypeEncoder;
+use AMQP10\Tests\Mocks\Frames;
+use AMQP10\Tests\Mocks\SentFrames;
 use AMQP10\Tests\Mocks\TransportMock;
 use PHPUnit\Framework\TestCase;
 
@@ -51,6 +53,8 @@ class ManagementTest extends TestCase
             source: '/management',
             target: null,
         ));
+        // Broker grants the management sender link credit.
+        $mock->queueIncoming(Frames::credit(handle: 0));
 
         $management = new Management($session);
         $mock->clearSent();
@@ -286,5 +290,20 @@ class ManagementTest extends TestCase
         $this->expectException(ManagementException::class);
         $this->expectExceptionMessage('Timeout');
         $management->declareQueue(new QueueSpecification('test-queue'));
+    }
+
+    public function test_reply_link_credit_is_replenished_so_requests_never_run_dry(): void
+    {
+        [$mock, $management] = $this->makeManagement();
+        $this->queueManagementResponse($mock, '1', 204);
+
+        $management->deleteQueue('q');
+
+        // Each response uses one of the reply link's credits; it must be given back.
+        $flows = SentFrames::performatives($mock, Descriptor::FLOW);
+        $this->assertNotEmpty($flows, 'a FLOW must top up the management reply link');
+        $last = end($flows);
+        $this->assertSame(1, $last['value'][4], 'FLOW is for the reply (receiver) link handle');
+        $this->assertSame(1, $last['value'][5], 'delivery-count advanced past the response');
     }
 }

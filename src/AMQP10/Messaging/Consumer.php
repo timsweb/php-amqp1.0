@@ -9,8 +9,7 @@ use AMQP10\Connection\ReceiverLink;
 use AMQP10\Connection\Session;
 use AMQP10\Exception\ConnectionClosedException;
 use AMQP10\Exception\ConnectionFailedException;
-use AMQP10\Exception\FrameException;
-use AMQP10\Protocol\Descriptor;
+use AMQP10\Exception\LinkDetachedException;
 use AMQP10\Protocol\FrameParser;
 use AMQP10\Protocol\TypeDecoder;
 use AMQP10\Protocol\TypeEncoder;
@@ -113,25 +112,29 @@ class Consumer
         // Top up once half the window is used (at least every message, so credit(1) keeps flowing).
         $replenish = max(1, intdiv($this->credit, 2));
 
+        assert($this->link !== null);
         while (true) {
             if ($this->stopRequested) {
                 return null;
             }
-            $remaining = $deadline - microtime(true);
-            $frame = $remaining > 0 ? $this->client->session()->nextFrame($remaining) : null;
+            $frame = $this->link->takeTransfer();
             if ($frame === null) {
-                if (! $this->client->session()->transport()->isConnected()) {
+                if ($this->link->isRemotelyDetached()) {
+                    throw new LinkDetachedException(
+                        "Broker detached the consumer link for '{$this->address}'"
+                        . Session::describeError($this->link->remoteDetachError()),
+                    );
+                }
+                $remaining = $deadline - microtime(true);
+                if ($remaining <= 0) {
                     return null;
                 }
-                if (microtime(true) >= $deadline) {
-                    return null;
+                try {
+                    $this->client->session()->pump($remaining);
+                } catch (ConnectionFailedException) {
+                    return null; // run() decides whether to reconnect
                 }
 
-                continue;
-            }
-
-            $descriptor = $this->getFrameDescriptor($frame);
-            if ($descriptor !== Descriptor::TRANSFER) {
                 continue;
             }
 
@@ -236,21 +239,6 @@ class Consumer
         } catch (Throwable) {
         }
         $this->attached = false;
-    }
-
-    private function getFrameDescriptor(string $frame): ?int
-    {
-        if (strlen($frame) < 8) {
-            return null;
-        }
-        try {
-            $body = FrameParser::extractBody($frame);
-            $performative = (new TypeDecoder($body))->decode();
-
-            return is_array($performative) ? ($performative['descriptor'] ?? null) : null;
-        } catch (FrameException) {
-            return null;
-        }
     }
 
     private function buildFilterMap(): ?string

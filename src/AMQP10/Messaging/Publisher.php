@@ -9,9 +9,7 @@ use AMQP10\Connection\Session;
 use AMQP10\Exception\MessageTimeoutException;
 use AMQP10\Exception\ConnectionFailedException;
 use AMQP10\Protocol\Descriptor;
-use AMQP10\Protocol\FrameParser;
 use AMQP10\Protocol\PerformativeEncoder;
-use AMQP10\Protocol\TypeDecoder;
 
 class Publisher
 {
@@ -48,7 +46,7 @@ class Publisher
     {
         $toAddress = $this->messageToAddress ? $this->address : null;
         $payload = MessageEncoder::encode($message, $toAddress);
-        $deliveryId = $this->link->transfer($payload);
+        $deliveryId = $this->link->transfer($payload, $this->timeout);
         if ($this->link->isPreSettled()) {
             return Outcome::accepted();
         }
@@ -65,40 +63,22 @@ class Publisher
     {
         $deadline = microtime(true) + $this->timeout;
         while (true) {
+            $state = $this->link->takeDisposition($deliveryId);
+            if ($state !== false) {
+                return $this->decodeOutcome($state);
+            }
+            $this->link->assertUsable();
             $remaining = $deadline - microtime(true);
             if ($remaining <= 0) {
                 throw new MessageTimeoutException(
                     "Timeout after {$this->timeout}s awaiting disposition for delivery $deliveryId"
                 );
             }
-            $frame = $this->session->nextFrame($remaining);
-            if ($frame === null) {
-                if (! $this->session->transport()->isConnected()) {
-                    throw new ConnectionFailedException('Connection closed while awaiting outcome');
-                }
-
-                continue;
+            try {
+                $this->session->pump($remaining);
+            } catch (ConnectionFailedException) {
+                throw new ConnectionFailedException('Connection closed while awaiting outcome');
             }
-
-            $body = FrameParser::extractBody($frame);
-            $performative = (new TypeDecoder($body))->decode();
-
-            if (! is_array($performative)) {
-                continue;
-            }
-            if (($performative['descriptor'] ?? null) !== Descriptor::DISPOSITION) {
-                continue;
-            }
-
-            $fields = $performative['value'];
-            $first = $fields[1] ?? null;
-            if ($first !== $deliveryId) {
-                continue;
-            }
-
-            $state = $fields[4] ?? null;
-
-            return $this->decodeOutcome($state);
         }
     }
 

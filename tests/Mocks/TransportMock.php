@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace AMQP10\Tests\Mocks;
 
 use AMQP10\Exception\ConnectionFailedException;
+use AMQP10\Protocol\FrameParser;
+use AMQP10\Protocol\TypeDecoder;
 use AMQP10\Transport\TransportInterface;
 
 class TransportMock implements TransportInterface
@@ -18,6 +20,9 @@ class TransportMock implements TransportInterface
     private bool $emptyReadMode = false;
 
     private bool $failSends = false;
+
+    /** @var array<int, array{descriptor: int, bytes: string}> replies released when a matching frame is sent */
+    private array $replies = [];
 
     /** @var array<int, float|null> Timeouts passed to read(), in call order. */
     public array $readTimeouts = [];
@@ -38,11 +43,47 @@ class TransportMock implements TransportInterface
             throw new ConnectionFailedException('Failed to write to socket');
         }
         $this->outgoing .= $bytes;
+        $this->releaseReplies($bytes);
     }
 
     public function setEmptyReadMode(bool $emptyForever = true): void
     {
         $this->emptyReadMode = $emptyForever;
+    }
+
+    /**
+     * Queue $bytes as incoming once the client sends a frame whose performative has $descriptor,
+     * modelling a broker that answers (e.g. DISPOSITION after TRANSFER) rather than speaks first.
+     */
+    public function queueAfterSending(int $descriptor, string $bytes): void
+    {
+        $this->replies[] = ['descriptor' => $descriptor, 'bytes' => $bytes];
+    }
+
+    private function releaseReplies(string $sent): void
+    {
+        if ($this->replies === []) {
+            return;
+        }
+        $parser = new FrameParser();
+        $parser->feed($sent);
+        foreach ($parser->readyFrames() as $frame) {
+            $body = FrameParser::extractBody($frame);
+            if ($body === '') {
+                continue;
+            }
+            $perf = (new TypeDecoder($body))->decode();
+            $descriptor = is_array($perf) ? ($perf['descriptor'] ?? null) : null;
+            foreach ($this->replies as $i => $reply) {
+                if ($reply['descriptor'] === $descriptor) {
+                    $this->incoming .= $reply['bytes'];
+                    unset($this->replies[$i]);
+                    $this->replies = array_values($this->replies);
+
+                    break;
+                }
+            }
+        }
     }
 
     /** Make every subsequent send() fail, as on a socket the peer has closed. */

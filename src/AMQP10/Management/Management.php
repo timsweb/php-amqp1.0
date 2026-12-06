@@ -7,8 +7,10 @@ namespace AMQP10\Management;
 use AMQP10\Connection\ReceiverLink;
 use AMQP10\Connection\SenderLink;
 use AMQP10\Connection\Session;
+use AMQP10\Exception\ConnectionFailedException;
 use AMQP10\Exception\ExchangeNotFoundException;
 use AMQP10\Exception\ManagementException;
+use AMQP10\Exception\MessageTimeoutException;
 use AMQP10\Exception\QueueNotFoundException;
 use AMQP10\Protocol\Descriptor;
 use AMQP10\Protocol\FrameParser;
@@ -23,6 +25,10 @@ class Management
     private readonly ReceiverLink $receiver;
 
     private readonly string $replyTo;
+
+    private const REPLY_CREDIT = 10;
+
+    private int $replyDeliveryCount = 0;
 
     private int  $requestId = 0;
     private bool $closed    = false;
@@ -48,12 +54,13 @@ class Management
             name: $linkName,
             source: '/management',
             target: $this->replyTo,
-            initialCredit: 10,
+            initialCredit: self::REPLY_CREDIT,
             managementLink: true,
         );
 
         $this->sender->attach();
         $this->receiver->attach();
+        $this->replyDeliveryCount = $this->receiver->initialDeliveryCount();
     }
 
     public function declareExchange(ExchangeSpecification $spec): void
@@ -148,7 +155,11 @@ class Management
         $requestId = (string) ++$this->requestId;
 
         $payload = $this->buildRequestPayload($requestId, $method, $path, $amqpBody);
-        $this->sender->transfer($payload);
+        try {
+            $this->sender->transfer($payload, $this->timeout);
+        } catch (MessageTimeoutException $e) {
+            throw new ManagementException("Timeout after {$this->timeout}s sending management request: {$e->getMessage()}", 0, $e);
+        }
 
         return $this->awaitResponse($requestId);
     }
@@ -185,15 +196,20 @@ class Management
     {
         $deadline = microtime(true) + $this->timeout;
         while (true) {
-            $remaining = $deadline - microtime(true);
-            if ($remaining <= 0) {
-                throw new ManagementException(
-                    "Timeout after {$this->timeout}s awaiting management response"
-                );
-            }
-            $frame = $this->session->nextFrame($remaining);
+            $frame = $this->receiver->takeTransfer();
             if ($frame === null) {
-                if (! $this->session->transport()->isConnected()) {
+                if ($this->receiver->isRemotelyDetached()) {
+                    throw new ManagementException('Broker detached the management reply link');
+                }
+                $remaining = $deadline - microtime(true);
+                if ($remaining <= 0) {
+                    throw new ManagementException(
+                        "Timeout after {$this->timeout}s awaiting management response"
+                    );
+                }
+                try {
+                    $this->session->pump($remaining);
+                } catch (ConnectionFailedException) {
                     throw new ManagementException('Connection closed awaiting management response');
                 }
 
@@ -201,15 +217,13 @@ class Management
             }
 
             $body = FrameParser::extractBody($frame);
-            $performative = (new TypeDecoder($body))->decode();
-
-            if (! is_array($performative) || ($performative['descriptor'] ?? null) !== Descriptor::TRANSFER) {
-                continue;
-            }
-
             $bodyDecoder = new TypeDecoder($body);
             $bodyDecoder->decode();
             $msgPayload = substr($body, $bodyDecoder->offset());
+            // Every response consumes one credit on the reply link: give it back (spec §2.6.7),
+            // or the link runs dry after REPLY_CREDIT requests.
+            $this->replyDeliveryCount = ($this->replyDeliveryCount + 1) & 0xFFFFFFFF;
+            $this->receiver->grantCredit(self::REPLY_CREDIT, $this->replyDeliveryCount);
 
             if ($msgPayload === '') {
                 continue;

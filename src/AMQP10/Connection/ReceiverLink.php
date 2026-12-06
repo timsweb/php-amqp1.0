@@ -13,13 +13,20 @@ use AMQP10\Terminus\TerminusDurability;
  * An AMQP 1.0 receiver link (role=receiver, used for consuming).
  * Lifecycle: attach() → grantCredit() → [receive messages] → detach()
  */
-class ReceiverLink
+class ReceiverLink implements Link
 {
     private bool $attached = false;
 
     private int $handle;
 
     private int $deliveryCount = 0;
+
+    /** @var string[] TRANSFER frames routed to this link by the session, oldest first */
+    private array $inbox = [];
+
+    private bool $remotelyDetached = false;
+
+    private mixed $remoteDetachError = null;
 
     /**
      * @param  array<string>  $sourceCapabilities
@@ -59,7 +66,7 @@ class ReceiverLink
             expiryPolicy: $this->expiryPolicy,
             sourceCapabilities: $this->sourceCapabilities !== [] ? $this->sourceCapabilities : null,
         ));
-        $fields = $this->session->awaitAttach($this->handle, terminusField: 5);
+        $fields = $this->session->awaitAttach($this, terminusField: 5);
         // The sender's initial delivery-count is the base for this link's credit arithmetic (spec §2.6.7).
         $this->deliveryCount = is_int($fields[9] ?? null) ? $fields[9] : 0;
         $this->attached = true;
@@ -68,12 +75,13 @@ class ReceiverLink
 
     public function grantCredit(int $credit, int $deliveryCount = 0): void
     {
+        $session = $this->session->flowFields();
         $this->session->transport()->send(PerformativeEncoder::flow(
             channel: $this->session->channel(),
-            nextIncomingId: 0,
-            incomingWindow: $this->session->incomingWindow(),
-            nextOutgoingId: 0,
-            outgoingWindow: $this->session->outgoingWindow(),
+            nextIncomingId: $session['nextIncomingId'],
+            incomingWindow: $session['incomingWindow'],
+            nextOutgoingId: $session['nextOutgoingId'],
+            outgoingWindow: $session['outgoingWindow'],
             handle: $this->handle,
             deliveryCount: $deliveryCount,
             linkCredit: $credit,
@@ -106,6 +114,41 @@ class ReceiverLink
     public function initialDeliveryCount(): int
     {
         return $this->deliveryCount;
+    }
+
+    /** Called by Session for each TRANSFER frame the broker sends on this link. */
+    public function deliverTransfer(string $frame): void
+    {
+        $this->inbox[] = $frame;
+    }
+
+    /** Next TRANSFER frame received on this link, or null if none is waiting. */
+    public function takeTransfer(): ?string
+    {
+        return array_shift($this->inbox);
+    }
+
+    public function onRemoteDetach(mixed $error): void
+    {
+        $this->remotelyDetached = true;
+        $this->remoteDetachError = $error;
+        $this->attached = false;
+    }
+
+    /** Whether the broker detached this link (e.g. its queue was deleted). */
+    public function isRemotelyDetached(): bool
+    {
+        return $this->remotelyDetached;
+    }
+
+    public function remoteDetachError(): mixed
+    {
+        return $this->remoteDetachError;
+    }
+
+    public function name(): string
+    {
+        return $this->name;
     }
 
     public function handle(): int

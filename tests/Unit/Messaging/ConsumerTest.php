@@ -248,44 +248,6 @@ class ConsumerTest extends TestCase
         $this->assertTrue(true); // no exception = pass
     }
 
-    public function test_get_frame_descriptor_returns_transfer_descriptor(): void
-    {
-        [$mock, $session, $client] = $this->makeClient();
-
-        $consumer = new Consumer($client, '/queues/test', credit: 1);
-
-        $messagePayload = MessageEncoder::encode(new Message('test'));
-        $transferFrame = PerformativeEncoder::transfer(
-            channel: 0,
-            handle: 0,
-            deliveryId: 0,
-            deliveryTag: pack('N', 0),
-            messagePayload: $messagePayload,
-            settled: false,
-        );
-
-        $reflection = new ReflectionClass($consumer);
-        $method = $reflection->getMethod('getFrameDescriptor');
-
-        $result = $method->invoke($consumer, $transferFrame);
-
-        $this->assertSame(Descriptor::TRANSFER, $result);
-    }
-
-    public function test_get_frame_descriptor_handles_malformed_frame(): void
-    {
-        [$mock, $session, $client] = $this->makeClient();
-
-        $consumer = new Consumer($client, '/queues/test', credit: 1);
-
-        $reflection = new ReflectionClass($consumer);
-        $method = $reflection->getMethod('getFrameDescriptor');
-
-        $result = $method->invoke($consumer, '');
-
-        $this->assertNull($result);
-    }
-
     public function test_build_filter_map_with_offset(): void
     {
         [$mock, $session, $client] = $this->makeClient();
