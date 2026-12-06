@@ -14,6 +14,9 @@ interface Link
     /** Our (local) handle for this link. */
     public function handle(): int;
 
+    /** Whether our end of the link is attached (we have not sent DETACH). */
+    public function isAttached(): bool;
+
     /**
      * The broker detached its end of the link.
      *

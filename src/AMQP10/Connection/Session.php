@@ -7,6 +7,7 @@ namespace AMQP10\Connection;
 use AMQP10\Exception\ConnectionClosedException;
 use AMQP10\Exception\ConnectionFailedException;
 use AMQP10\Exception\FrameException;
+use AMQP10\Exception\LinkLimitException;
 use AMQP10\Exception\LinkRefusedException;
 use AMQP10\Exception\MessageTimeoutException;
 use AMQP10\Protocol\Descriptor;
@@ -47,7 +48,11 @@ class Session
     /** TRANSFER frames we may send before the broker's incoming window is exhausted */
     private int $remoteIncomingWindow = 0;
 
-    private int $nextLinkHandle = 0;
+    /** @var array<int, true> local handles in use (allocated and not yet released) */
+    private array $usedHandles = [];
+
+    /** Highest handle allowed: min(ours, broker's handle-max) */
+    private int $handleMax;
 
     private FrameParser $frameParser;
 
@@ -66,7 +71,9 @@ class Session
         private readonly int $incomingWindow = 2048,
         private readonly int $outgoingWindow = 2048,
         private readonly float $timeout = 30.0,
+        private readonly int $localHandleMax = 255,
     ) {
+        $this->handleMax = $localHandleMax;
         $this->frameParser = new FrameParser();
         $this->incomingWindowRemaining = $incomingWindow;
     }
@@ -78,8 +85,13 @@ class Session
             nextOutgoingId: $this->nextOutgoingId,
             incomingWindow: $this->incomingWindow,
             outgoingWindow: $this->outgoingWindow,
+            handleMax: $this->localHandleMax,
         ));
         $reply = $this->readFrameOfType(Descriptor::BEGIN);
+        $remoteHandleMax = self::performativeField($reply, 4);
+        if (is_int($remoteHandleMax)) {
+            $this->handleMax = min($this->localHandleMax, $remoteHandleMax);
+        }
         $nextOutgoing = self::performativeField($reply, 1);
         $incomingWindow = self::performativeField($reply, 2);
         $this->nextIncomingId = is_int($nextOutgoing) ? $nextOutgoing : 0;
@@ -109,9 +121,28 @@ class Session
         return $this->channel;
     }
 
+    /**
+     * Lowest free link handle. Handles are reused once the broker has confirmed a link's detach.
+     *
+     * @throws LinkLimitException when every allowed handle is in use
+     */
     public function allocateHandle(): int
     {
-        return $this->nextLinkHandle++;
+        for ($handle = 0; $handle <= $this->handleMax; $handle++) {
+            if (! isset($this->usedHandles[$handle])) {
+                $this->usedHandles[$handle] = true;
+
+                return $handle;
+            }
+        }
+        throw new LinkLimitException(
+            'All ' . ($this->handleMax + 1) . ' link handles are in use; close publishers or consumers you no longer need'
+        );
+    }
+
+    public function releaseHandle(int $handle): void
+    {
+        unset($this->usedHandles[$handle]);
     }
 
     public function nextDeliveryId(): int
@@ -335,7 +366,11 @@ class Session
         try {
             $this->readFrameOfType(-1, $remoteHandle); // never matches; returns only by throwing
         } catch (RuntimeException) {
+        } catch (LinkRefusedException $e) {
+            $this->releaseHandle($link->handle());
+            throw $e;
         }
+        $this->releaseHandle($link->handle());
         throw new LinkRefusedException("AMQP link rejected by server (handle {$link->handle()})");
     }
 
@@ -472,7 +507,12 @@ class Session
                     return false;
                 }
                 $this->unregister($link);
+                if ($link->isAttached()) {
+                    // Broker-initiated: answer it (spec §2.6.5) before the handle can be reused.
+                    $this->transport->send(PerformativeEncoder::detach($this->channel, $link->handle()));
+                }
                 $link->onRemoteDetach($fields[2] ?? null);
+                $this->releaseHandle($link->handle());
 
                 return true;
             default:
