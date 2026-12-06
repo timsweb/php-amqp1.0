@@ -18,6 +18,11 @@
             <directory>tests/Integration</directory>
             <exclude>tests/Integration/IbmMqTestCase.php</exclude>
             <exclude>tests/Integration/IbmMqPublishConsumeTest.php</exclude>
+            <exclude>tests/Integration/ArtemisTestCase.php</exclude>
+            <exclude>tests/Integration/ArtemisPublishConsumeTest.php</exclude>
+        </testsuite>
+        <testsuite name="Artemis">
+            <file>tests/Integration/ArtemisPublishConsumeTest.php</file>
         </testsuite>
         <testsuite name="IbmMq">
             <file>tests/Integration/IbmMqPublishConsumeTest.php</file>

@@ -483,9 +483,12 @@ class ConsumerTest extends TestCase
         $key = array_key_first($map);
         $value = $map[$key];
 
-        // Raw string value — not wrapped in a described type (JMS selector)
-        $this->assertSame('apache.org:selector-filter:string', $key);
-        $this->assertSame("color = 'red'", $value);
+        // Apache filter registry: a described type wrapping the selector string, conventionally
+        // under the "jms-selector" key (as Qpid JMS sends it). A bare string is ignored by Artemis.
+        $this->assertSame('jms-selector', $key);
+        $this->assertIsArray($value);
+        $this->assertSame('apache.org:selector-filter:string', $value['descriptor']);
+        $this->assertSame("color = 'red'", $value['value']);
     }
 
     public function test_build_filter_map_with_filter_amqp_sql(): void

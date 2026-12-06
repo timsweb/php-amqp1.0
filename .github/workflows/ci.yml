@@ -37,7 +37,7 @@ jobs:
         run: composer update revolt/event-loop --prefer-lowest --prefer-stable --no-interaction --prefer-dist
 
       - name: Run PHPUnit
-        run: vendor/bin/phpunit --testsuite Unit,Integration
+        run: vendor/bin/phpunit --testsuite Unit,Integration,Artemis
 
       - name: Run PHPStan
         run: vendor/bin/phpstan analyse

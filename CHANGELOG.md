@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `filterJms()` had no effect: the selector was sent as a bare string, which Artemis ignores. It is
+  now a described type (`apache.org:selector-filter:string`) under the `jms-selector` key, per the
+  Apache filter registry.
 - Consumers stalled for good after ~2048 messages per connection: the session incoming window was
   never advanced. Session flow control is now implemented both ways (spec §2.5.6).
 - Fire-and-forget publishing ignored link credit, so RabbitMQ detached the link
@@ -60,6 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   spec-compliant error.
 
 ### Changed
+- Apache ActiveMQ Artemis is now a tested broker: a new `Artemis` integration suite runs in CI.
+  See `docs/brokers/artemis.md`.
 - PHP 8.6 support: CI now tests PHP 8.2–8.6, plus a lowest-dependency job on 8.6.
 - `revolt/event-loop` minimum raised to `^1.0.8`; v1.0.0–1.0.7 emit "Increment on non-numeric string"
   deprecations on PHP 8.3+.

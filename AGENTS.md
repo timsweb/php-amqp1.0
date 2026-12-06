@@ -57,6 +57,9 @@ Client API          src/AMQP10/Client/
 # Unit + RabbitMQ integration tests — what CI runs (RabbitMQ starts automatically via testcontainers)
 ./vendor/bin/phpunit --testsuite Unit,Integration
 
+# Apache ActiveMQ Artemis integration tests (Artemis starts automatically via testcontainers)
+./vendor/bin/phpunit --testsuite Artemis
+
 # IBM MQ integration tests — against a locally-built Docker image (see docs/brokers/ibm-mq.md)
 ./vendor/bin/phpunit --testsuite IbmMq
 
@@ -64,7 +67,7 @@ Client API          src/AMQP10/Client/
 IBMMQ_AMQP_URI="amqp://app:passw0rd@your-host:5672/" ./vendor/bin/phpunit --testsuite IbmMq
 ```
 
-The `Integration` suite covers RabbitMQ only. The `IbmMq` suite is kept separate because it requires a locally-built Docker image (`ibm-mqadvanced-server-dev:9.4.2.1-amd64`) that cannot be pulled from a registry — see `docs/brokers/ibm-mq.md` for the build procedure. Running `vendor/bin/phpunit` with no arguments runs all three suites including `IbmMq`, so always use explicit suite names.
+The `Integration` suite covers RabbitMQ only; `Artemis` covers Apache ActiveMQ Artemis and runs in CI too. The `IbmMq` suite is kept separate because it requires a locally-built Docker image (`ibm-mqadvanced-server-dev:9.4.2.1-amd64`) that cannot be pulled from a registry — see `docs/brokers/ibm-mq.md` for the build procedure. Running `vendor/bin/phpunit` with no arguments runs every suite including `IbmMq`, so always use explicit suite names.
 
 ---
 
@@ -286,6 +289,14 @@ RabbitMQ 4.x only honours the OPEN `hostname` field as a virtual host when it is
 RabbitMQ refuses an ATTACH to a missing queue (null terminus in its reply, then DETACH). IBM MQ 9.4.2 instead echoes the terminus, so the link looks attached, and detaches it about a millisecond later with `amqp:not-found` (`AMQXR2097E ... MQRC 2085`). The client reports this as `LinkDetachedException`, the parent of `LinkRefusedException`. Measured on 2026-12-06 with `IbmMqPublishConsumeTest`.
 
 To empty an IBM MQ queue from MQSC use `CLEAR QLOCAL(name)`. There is no `PURGE QLOCAL` command.
+
+### 17. Artemis: the queue capability, JMS selector encoding, and disk-full blocking
+
+Measured against Artemis 2.44 on 2026-12-06:
+
+- Without `capabilities=["queue"]` an auto-created address is multicast. A publish is **accepted** and the message is dropped if nobody is subscribed, so there's no error at all.
+- The JMS selector must be a described type: map key `jms-selector`, descriptor `apache.org:selector-filter:string`, value the selector string. A bare string under the descriptor symbol is silently ignored and every message is delivered. This is the same trap as lesson 1.
+- Above 90% disk usage Artemis blocks producers by never granting link credit (`AMQ222212`). Ours times out with "Timeout awaiting link credit". `ArtemisTestCase` starts the broker with `-Dbrokerconfig.maxDiskUsage=100`.
 
 ## Debugging Tips
 

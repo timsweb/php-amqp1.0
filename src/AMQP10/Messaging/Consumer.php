@@ -267,8 +267,11 @@ class Consumer
         }
 
         if ($this->filterJms !== null) {
-            $pairs[TypeEncoder::encodeSymbol('apache.org:selector-filter:string')]
-                = TypeEncoder::encodeString($this->filterJms);
+            // Described type per the Apache filter registry; Artemis ignores a bare string.
+            $pairs[TypeEncoder::encodeSymbol('jms-selector')] = TypeEncoder::encodeDescribed(
+                TypeEncoder::encodeSymbol('apache.org:selector-filter:string'),
+                TypeEncoder::encodeString($this->filterJms),
+            );
         }
 
         if ($this->filterAmqpSql !== null) {

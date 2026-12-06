@@ -407,8 +407,8 @@ $client->consume('/queues/my-queue')
 | Filter Method | Descriptor Key | Encoding | Broker Support | Use Case |
 |---------------|----------------|------------|----------------|-----------|
 | `filterSql()` / `filterAmqpSql()` | `amqp:sql-filter` | Described type | RabbitMQ 4.x streams | Server-side SQL filtering with RabbitMQ AMQP SQL syntax |
-| `filterJms()` | `apache.org:selector-filter:string` | Raw string | ActiveMQ/Artemis (JMS brokers) | JMS SQL selector syntax |
-| `filterBloom()` | `rabbitmq:stream-filter` | String (single) or Symbol array (multiple) | RabbitMQ 4.x streams | Efficient chunk-level filtering with Bloom filter |
+| `filterJms()` | `jms-selector` (descriptor `apache.org:selector-filter:string`) | Described type | ActiveMQ/Artemis (JMS brokers) | JMS SQL selector syntax |
+| `filterBloom()` | `rabbitmq:stream-filter` | String (single) or list of strings (multiple) | RabbitMQ 4.x streams | Efficient chunk-level filtering with Bloom filter |
 | `matchUnfiltered` (via `filterBloom()`) | `rabbitmq:stream-match-unfiltered` | Boolean | RabbitMQ 4.x streams | Include messages without filter value in Bloom filter |
 
 **Filter Details:**
@@ -441,9 +441,11 @@ The library is tested against **RabbitMQ 4.0+** and **IBM MQ 9.4.2+**.
 |--------|--------|-------|
 | RabbitMQ 4.0+ | Supported | Full feature set including management API, streams, and filters |
 | IBM MQ 9.4.2+ | Supported | Requires different address format and additional publish options — see guide |
+| Apache ActiveMQ Artemis 2.44+ | Supported | Bare address names, `queue` capability, JMS selectors — see guide |
 
 **Broker-specific guides:**
 - [IBM MQ](docs/brokers/ibm-mq.md) — AMQP service setup, address format, and required connection options
+- [Apache ActiveMQ Artemis](docs/brokers/artemis.md) — address format, capabilities, and JMS selectors
 
 ---
 
@@ -495,6 +497,9 @@ composer install
 
 # Unit + RabbitMQ integration tests (starts RabbitMQ automatically via testcontainers — requires Docker)
 ./vendor/bin/phpunit --testsuite Unit,Integration
+
+# Artemis integration tests (starts Artemis automatically via testcontainers — requires Docker)
+./vendor/bin/phpunit --testsuite Artemis
 
 # IBM MQ integration tests (requires a locally-built Docker image — see docs/brokers/ibm-mq.md)
 ./vendor/bin/phpunit --testsuite IbmMq
